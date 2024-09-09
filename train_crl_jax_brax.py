@@ -37,10 +37,10 @@ class Args:
     wandb_dir: str = '.'
     wandb_group: str = '.'
     capture_video: bool = False
-    checkpoint_logdir: str = None
+    checkpoint: bool = False
 
     # Algorithm specific arguments
-    env_id: str = "Ant"
+    env_id: str = "ant"
     total_timesteps: int = 50000000
     num_epochs: int = 50
     num_envs: int = 1024
@@ -222,6 +222,10 @@ if __name__ == "__main__":
             wandb_osh.set_log_level("ERROR")
             trigger_sync = TriggerWandbSyncHook()
         
+    if args.checkpoint:
+        from pathlib import Path
+        save_path = Path(args.wandb_dir) / Path(run_name)
+        os.mkdir(path=save_path)
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -234,7 +238,7 @@ if __name__ == "__main__":
             "discount obs_dim goal_start_idx goal_end_idx unroll_length episode_length",
         )
     
-    if args.env_id == "Ant":
+    if args.env_id == "ant":
         from envs.ant import Ant
         env = Ant(
             backend="spring",
@@ -640,10 +644,10 @@ if __name__ == "__main__":
 
         print(metrics)
 
-        if args.checkpoint_logdir:
+        if args.checkpoint:
             # Save current policy and critic params.
             params = (training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
-            path = f"{args.checkpoint_logdir}/step_{int(training_state.env_steps)}.pkl"
+            path = f"{save_path}/step_{int(training_state.env_steps)}.pkl"
             save_params(path, params)
         
         if args.track:
@@ -652,10 +656,10 @@ if __name__ == "__main__":
             if args.wandb_mode == 'offline':
                 trigger_sync()
     
-    if args.checkpoint_logdir:
+    if args.checkpoint:
         # Save current policy and critic params.
         params = (training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
-        path = f"{args.checkpoint_logdir}/final.pkl"
+        path = f"{save_path}/final.pkl"
         save_params(path, params)
         
 # (50000000 - 1024 x 1000) / 50 x 1024 x 62 = 15        #number of actor steps per epoch (which is equal to the number of training steps)
