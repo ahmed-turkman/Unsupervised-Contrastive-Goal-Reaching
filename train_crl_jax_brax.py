@@ -11,20 +11,16 @@ import numpy as np
 import flax.linen as nn
 import jax.numpy as jnp
 
-from dataclasses import dataclass
-from typing import NamedTuple, Any
-from collections import deque, namedtuple
-from wandb_osh.hooks import TriggerWandbSyncHook
-
-from jax import lax, jit
-
 from brax import envs
-from brax.training import distribution
-
+from dataclasses import dataclass
+from collections import namedtuple
+from typing import NamedTuple, Any
+from wandb_osh.hooks import TriggerWandbSyncHook
 from flax.training.train_state import TrainState
-from flax.linen.initializers import variance_scaling, constant, orthogonal
+from flax.linen.initializers import variance_scaling
 
 from envs.ant import Ant
+from evaluator import CrlEvaluator
 from buffer import TrajectoryUniformSamplingQueue
 
 @dataclass
@@ -34,7 +30,7 @@ class Args:
     torch_deterministic: bool = True
     cuda: bool = True
     track: bool = False
-    wandb_project_name: str = "jax-rl"
+    wandb_project_name: str = "exploration"
     wandb_entity: str = 'raj19'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
@@ -46,7 +42,8 @@ class Args:
     env_id: str = "Ant"
     total_timesteps: int = 50000000
     num_epochs: int = 50
-    num_envs: int = 2
+    num_envs: int = 1024
+    num_eval_envs: int = 128
     actor_lr: float = 3e-4
     critic_lr: float = 3e-4
     alpha_lr: float = 3e-4
@@ -54,7 +51,7 @@ class Args:
     gamma: float = 0.99
     logsumexp_penalty_coeff: float = 0.1
 
-    max_replay_size: int = 2000
+    max_replay_size: int = 10000
     min_replay_size: int = 1000
     
     episode_length: int = 1000
@@ -157,8 +154,8 @@ class Actor(nn.Module):
         x = normalize(x)
         x = nn.swish(x)
 
-        mean = nn.Dense(action_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
-        log_std = nn.Dense(action_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        mean = nn.Dense(self.action_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        log_std = nn.Dense(self.action_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         
         log_std = nn.tanh(log_std)
         log_std = self.LOG_STD_MIN + 0.5 * (self.LOG_STD_MAX - self.LOG_STD_MIN) * (log_std + 1)  # From SpinUp / Denis Yarats
@@ -170,13 +167,10 @@ class TrainingState:
     """Contains training state for the learner"""
     env_steps: jnp.ndarray
     gradient_steps: jnp.ndarray
-    alpha_params: Any
-    alpha_optimizer_state: optax.OptState
-    actor_params: Any
-    actor_optimizer_state: optax.OptState
-    critic_params: Any
-    critic_optimizer_state: optax.OptState
-    
+    actor_state: TrainState
+    critic_state: TrainState
+    alpha_state: TrainState
+
 class Transition(NamedTuple):
     """Container for a transition"""
     observation: jnp.ndarray
@@ -188,12 +182,11 @@ class Transition(NamedTuple):
 if __name__ == "__main__":
 
     args = tyro.cli(Args)
-    args = tyro.cli(Args)
+
     args.env_steps_per_actor_step = args.num_envs * args.unroll_length
     args.num_prefill_env_steps = args.min_replay_size * args.num_envs
     args.num_prefill_actor_steps = np.ceil(args.min_replay_size / args.unroll_length)
-    args.num_training_steps_per_epoch = int(np.ceil(args.total_timesteps - args.num_prefill_env_steps / (args.num_epochs)))
-
+    args.num_training_steps_per_epoch = (args.total_timesteps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
 
     run_name = f"{args.env_id}__{args.exp_name}__{args.seed}__{int(time.time())}"
 
@@ -219,17 +212,12 @@ if __name__ == "__main__":
             trigger_sync = TriggerWandbSyncHook()
         
 
-    # TRY NOT TO MODIFY: seeding
     random.seed(args.seed)
     np.random.seed(args.seed)
     key = jax.random.PRNGKey(args.seed)
-    
-    '''
-    from brax: An environment that is wrapped with Episode and AutoReset wrappers.  
-    If the environment did not already have batch dimensions, it is additional 
-    Vmap wrapped.
-    '''
+    key, buffer_key, env_key, eval_env_key, actor_key, sa_key, g_key = jax.random.split(key, 7)
 
+    # Environment setup
     if args.env_id == "Ant":
         env = Ant(
             backend="spring",
@@ -261,14 +249,19 @@ if __name__ == "__main__":
 
     obs_size = env.observation_size
     action_size = env.action_size
+    env_keys = jax.random.split(env_key, args.num_envs)
+    env_state = jax.jit(env.reset)(env_keys)
+    env.step = jax.jit(env.step)
 
-    key, buffer_key, env_key, actor_key, sa_key, g_key = jax.random.split(key, 6)
-    
-    # actor
-    # actor = Actor(action_size=action_size)
-    # actor_params = actor.init(actor_key, np.ones([1, obs_size]))
-    # actor_optimizer = optax.adam(learning_rate=args.actor_lr)
-    # actor_optimizer_state = actor_optimizer.init(actor_params)
+    evaluator = CrlEvaluator(
+        env,
+        num_eval_envs=args.num_eval_envs,
+        episode_length=args.episode_length,
+        key=eval_env_key,
+    )
+
+    # Network setup
+    # Actor
     actor = Actor(action_size=action_size)
     actor_state = TrainState.create(
         apply_fn=actor.apply,
@@ -276,14 +269,7 @@ if __name__ == "__main__":
         tx=optax.adam(learning_rate=args.actor_lr)
     )
 
-    # critic
-    # sa_encoder = SA_encoder()
-    # sa_encoder_params = sa_encoder.init(sa_key, np.ones([1, config.obs_dim]), np.ones([1, action_size]))
-    # g_encoder = G_encoder()
-    # g_encoder_params = g_encoder.init(g_key, np.ones([1, config.goal_end_idx - config.goal_start_idx]))
-    # c = jnp.asarray(0.0, dtype=jnp.float32)
-    # critic_params = {"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params, "c": c}
-    # critic_optimizer = optax.adam(learning_rate=args.critic_lr)
+    # Critic
     sa_encoder = SA_encoder()
     sa_encoder_params = sa_encoder.init(sa_key, np.ones([1, config.obs_dim]), np.ones([1, action_size]))
     g_encoder = G_encoder()
@@ -291,13 +277,11 @@ if __name__ == "__main__":
     c = jnp.asarray(0.0, dtype=jnp.float32)
     critic_state = TrainState.create(
         apply_fn=None,
-        params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params, "c": c},
+        params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params},
         tx=optax.adam(learning_rate=args.critic_lr),
     )
 
-    # entropy coefficient
-    # log_alpha = jnp.asarray(0.0, dtype=jnp.float32)
-    # alpha_optimizer = optax.adam(learning_rate=args.alpha_lr)
+    # Entropy coefficient
     target_entropy = -0.5 * action_size
     log_alpha = jnp.asarray(0.0, dtype=jnp.float32)
     alpha_state = TrainState.create(
@@ -312,16 +296,13 @@ if __name__ == "__main__":
 
     key_actor, key_sa_enc, key_g_enc = jax.random.split(key, 3)
     
-    # training_state = TrainingState(
-        # env_steps=jnp.zeros(()),
-        # gradient_steps=jnp.zeros(()),
-        # actor_params=actor_params,
-        # actor_optimizer_state=actor_optimizer_state,
-        # alpha_params=log_alpha,
-        # alpha_optimizer_state=alpha_optimizer.init(log_alpha),
-        # critic_params = critic_params,
-        # critic_optimizer_state=critic_optimizer.init(critic_params),
-    # )
+    training_state = TrainingState(
+        env_steps=jnp.zeros(()),
+        gradient_steps=jnp.zeros(()),
+        actor_state=actor_state,
+        critic_state=critic_state,
+        alpha_state=alpha_state,
+    )
 
     dummy_obs = jnp.zeros((obs_size,))
     dummy_action = jnp.zeros((action_size,))
@@ -355,11 +336,8 @@ if __name__ == "__main__":
         )
     buffer_state = jax.jit(replay_buffer.init)(buffer_key)
 
-    env_keys = jax.random.split(env_key, args.num_envs)
-    env_state = jax.jit(env.reset)(env_keys)
-    
-    def actor_step(env, env_state, actor_state, key, extra_fields):        
-        means, log_stds = actor_state.apply_fn(actor_state.params, env_state.obs)
+    def actor_step(actor_state, env, env_state, key, extra_fields):        
+        means, log_stds = actor.apply(actor_state.params, env_state.obs)
         stds = jnp.exp(log_stds)
         actions = nn.tanh( means + stds * jax.random.normal(key, shape=means.shape, dtype=means.dtype) )
 
@@ -374,72 +352,75 @@ if __name__ == "__main__":
             extras={"state_extras": state_extras},
         )
 
+    @jax.jit
     def get_experience(actor_state, env_state, buffer_state, key):
         @jax.jit
         def f(carry, unused_t):
             env_state, current_key = carry
             current_key, next_key = jax.random.split(current_key)
-            env_state, transition = actor_step(env, env_state, actor_state, current_key, extra_fields=("truncation", "seed"))
+            env_state, transition = actor_step(actor_state, env, env_state, current_key, extra_fields=("truncation", "seed"))
             return (env_state, next_key), transition
 
         (env_state, _), data = jax.lax.scan(f, (env_state, key), (), length=args.unroll_length)
 
-        # data is a stack of the class Transition. Each field of transition is stacked 
-        # individually such that its shape becomes (unroll_length, num_envs, field_size)
-
         buffer_state = replay_buffer.insert(buffer_state, data)
         return env_state, buffer_state
 
-    def prefill_replay_buffer(actor_state, env_state, buffer_state, key):
+    def prefill_replay_buffer(training_state, env_state, buffer_state, key):
         @jax.jit
         def f(carry, unused):
             del unused
-            actor_state, env_state, buffer_state, key = carry
+            training_state, env_state, buffer_state, key = carry
             key, new_key = jax.random.split(key)
             env_state, buffer_state = get_experience(
-                actor_state,
+                training_state.actor_state,
                 env_state,
                 buffer_state,
                 key,
             
             )
-            # new_training_state = training_state.replace(
-            #     env_steps=training_state.env_steps + args.env_steps_per_actor_step,
-            # )
-            return (actor_state, env_state, buffer_state, new_key), ()
+            training_state = training_state.replace(
+                env_steps=training_state.env_steps + args.env_steps_per_actor_step,
+            )
+            return (training_state, env_state, buffer_state, new_key), ()
 
-        return jax.lax.scan(f, (actor_state, env_state, buffer_state, key), (), length=args.num_prefill_actor_steps)[0]
+        return jax.lax.scan(f, (training_state, env_state, buffer_state, key), (), length=args.num_prefill_actor_steps)[0]
 
     key, prefill_key = jax.random.split(key, 2)
 
-    actor_state, env_state, buffer_state, _ = prefill_replay_buffer(
-        actor_state, env_state, buffer_state, prefill_key
+    training_state, env_state, buffer_state, _ = prefill_replay_buffer(
+        training_state, env_state, buffer_state, prefill_key
     )
 
     @jax.jit
-    def update_alpha(transitions, alpha_state, actor_state, key):
-        # def alpha_loss(transitions, alpha_state, actor_state, key):
-        #     means, log_stds = actor_state.apply_fn(actor_state.params, transitions.observation)
-        #     stds = jnp.exp(log_stds)
-        #     x_ts = means + stds * jax.random.normal(key, shape=means.shape, dtype=means.dtype)
-        #     y_ts = nn.tanh(x_ts)
+    def update_alpha(transitions, training_state, key):
+        def alpha_loss(alpha_params, transitions, actor_state, key):
+            means, log_stds = actor_state.apply_fn(actor_state.params, transitions.observation)
+            stds = jnp.exp(log_stds)
+            x_ts = means + stds * jax.random.normal(key, shape=means.shape, dtype=means.dtype)
+            y_ts = nn.tanh(x_ts)
 
-        #     log_prob = jax.scipy.stats.norm.logpdf(x_ts, loc=means, scale=stds)
-        #     log_prob -= jnp.log((1 - jnp.square(y_ts)) + 1e-6)
-        #     log_prob = log_prob.sum(1)
+            log_prob = jax.scipy.stats.norm.logpdf(x_ts, loc=means, scale=stds)
+            log_prob -= jnp.log((1 - jnp.square(y_ts)) + 1e-6)
+            log_prob = log_prob.sum(1)
 
-        #     alpha = jnp.exp(training_state.alpha_params)
-        #     alpha_loss = alpha * jnp.mean(jax.lax.stop_gradient(-log_prob - target_entropy))
-        #     return jnp.mean(alpha_loss)
+            alpha = jnp.exp(alpha_params["log_alpha"])
+            alpha_loss = alpha * jnp.mean(jax.lax.stop_gradient(-log_prob - target_entropy))
+            return jnp.mean(alpha_loss)
         
-        # loss, grad = jax.value_and_grad(alpha_loss)(transitions, training_state, key)
-        # update, training_state.alpha_optimizer_state = alpha_optimizer.update(grad, training_state.alpha_optimizer_state)
-        # training_state.alpha_params = optax.apply_updates(training_state.alpha_params, update)
-        # return loss, training_state
-        return 0, alpha_state
+        loss, grad = jax.value_and_grad(alpha_loss)(training_state.alpha_state.params, transitions, training_state.actor_state, key)
+        new_alpha_state = training_state.alpha_state.apply_gradients(grads=grad)
+        training_state = training_state.replace(alpha_state = new_alpha_state)
+
+        metrics = {
+            "log_alpha": training_state.alpha_state.params["log_alpha"],
+            "alpha_loss": loss
+        }
+
+        return training_state, metrics
 
     @jax.jit
-    def update_actor(transitions, actor_state, critic_state, alpha_state, key):
+    def update_actor(transitions, training_state, key):
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
             obs = transitions.observation           # expected_shape = batch_size, obs_size + goal_size
             state = obs[:, :config.obs_dim]
@@ -462,84 +443,101 @@ if __name__ == "__main__":
             qf_pi = -jnp.sqrt(jnp.sum((sa_repr - g_repr) ** 2, axis=-1))
 
             actor_loss = jnp.mean( jnp.exp(log_alpha) * log_prob - (qf_pi) )
-            return actor_loss
 
-        loss, grad = jax.value_and_grad(actor_loss)(actor_state.params, critic_state.params, alpha_state.params['log_alpha'], transitions, key)
-        actor_state = actor_state.apply_gradients(grads=grad)
-        # update, new_actor_optimizer_state = actor_optimizer.update(grad, training_state.actor_params, training_state.actor_optimizer_state)
-        # new_actor_params = optax.apply_updates(training_state.actor_params, update)
-        # training_state = training_state.replace(actor_optimizer_state=new_actor_optimizer_state, actor_params=new_actor_params)
-        return loss, actor_state, {}
+            return actor_loss, log_prob
+
+        (loss, log_prob), grad = jax.value_and_grad(actor_loss, has_aux=True)(training_state.actor_state.params, training_state.critic_state.params, training_state.alpha_state.params['log_alpha'], transitions, key)
+        new_actor_state = training_state.actor_state.apply_gradients(grads=grad)
+        training_state = training_state.replace(actor_state = new_actor_state)
+
+        metrics = {
+            "sample_entropy": -log_prob,
+            "actor_loss": loss
+        }
+
+        return training_state, metrics
 
     @jax.jit
-    def update_critic(transitions, critic_state, key):
-        # def critic_loss(transitions, critic_state, key):
-        #     sa_encoder_params, g_encoder_params = critic_state.params["sa_encoder"], critic_state.params["g_encoder"]
+    def update_critic(transitions, training_state, key):
+        def critic_loss(critic_params, transitions, key):
+            sa_encoder_params, g_encoder_params = critic_params["sa_encoder"], critic_params["g_encoder"]
             
-        #     obs = transitions.observation[:, :config.obs_dim]
-        #     action = transitions.action
+            obs = transitions.observation[:, :config.obs_dim]
+            action = transitions.action
             
-        #     sa_repr = sa_encoder.apply(sa_encoder_params, obs, action)
-        #     g_repr = g_encoder.apply(g_encoder_params, transitions.observation[:, config.obs_dim:])
+            sa_repr = sa_encoder.apply(sa_encoder_params, obs, action)
+            g_repr = g_encoder.apply(g_encoder_params, transitions.observation[:, config.obs_dim:])
             
-        #     # InfoNCE
-        #     logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1)) #shape = BxB
+            # InfoNCE
+            logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1)) #shape = BxB
 
-        #     l_align, l_unif = logits, -jax.nn.logsumexp(logits, axis=1, keepdims=True)
-        #     critic_loss = -jnp.mean(jnp.diag(l_align + l_unif))
+            l_align, l_unif = logits, -jax.nn.logsumexp(logits, axis=1, keepdims=True)
+            critic_loss = -jnp.mean(jnp.diag(l_align + l_unif))
 
-        #     # equivalent but simpler:
-        #     # critic_loss = -jnp.mean(jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1))
+            # equivalent but simpler:
+            # critic_loss = -jnp.mean(jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1))
 
-        #     # logsumexp regularisation
-        #     logsumexp = jax.nn.logsumexp(logits + 1e-6, axis=1)
-        #     critic_loss += args.logsumexp_penalty_coeff * jnp.mean(logsumexp**2)
-        #     return critic_loss
+            # logsumexp regularisation
+            logsumexp = jax.nn.logsumexp(logits + 1e-6, axis=1)
+            critic_loss += args.logsumexp_penalty_coeff * jnp.mean(logsumexp**2)
+
+            I = jnp.eye(logits.shape[0])
+            correct = jnp.argmax(logits, axis=1) == jnp.argmax(I, axis=1)
+            logits_pos = jnp.sum(logits * I) / jnp.sum(I)
+            logits_neg = jnp.sum(logits * (1 - I)) / jnp.sum(1 - I)
+
+            return critic_loss, (logsumexp, I, correct, logits, logits_pos, logits_neg)
             
-        # loss, grad = jax.value_and_grad(critic_loss)(transitions, training_state, key)
-        # update, training_state.critic_optimizer_state = critic_optimizer.update(grad, training_state.critic_optimizer_state)
-        # training_state.critic_params = optax.apply_updates(training_state.critic_params, update)
-        # return loss, training_state, {}
-        return 0, critic_state, {}
+        (loss, (logsumexp, I, correct, logits, logits_pos, logits_neg)), grad = jax.value_and_grad(critic_loss, has_aux=True)(training_state.critic_state.params, transitions, key)
+        new_critic_state = training_state.critic_state.apply_gradients(grads=grad)
+        training_state = training_state.replace(critic_state = new_critic_state)
+
+        metrics = {
+            "binary_accuracy": jnp.mean((logits > 0) == I),
+            "categorical_accuracy": jnp.mean(correct),
+            "logits_pos": logits_pos,
+            "logits_neg": logits_neg,
+            "logsumexp": logsumexp.mean(),
+            "critic_loss": loss,
+        }
+
+        return training_state, metrics
     
     @jax.jit
     def sgd_step(carry, transitions):
-        actor_state, critic_state, alpha_state, key = carry
+        training_state, key = carry
         key, critic_key, actor_key, alpha_key, = jax.random.split(key, 4)
 
-        actor_loss, actor_state, actor_metrics = update_actor(transitions, actor_state, critic_state, alpha_state, actor_key)
+        training_state, actor_metrics = update_actor(transitions, training_state, actor_key)
 
-        alpha_loss, alpha_state = update_alpha(transitions, alpha_state, actor_state, key)
+        training_state, alpha_metrics = update_alpha(transitions, training_state, alpha_key)
 
-        critic_loss, critic_state, critic_metrics = update_critic(transitions, critic_state, critic_key)
+        training_state, critic_metrics = update_critic(transitions, training_state, critic_key)
 
-        # training_state.gradient_steps = training_state.gradient_steps + 1
+        training_state = training_state.replace(gradient_steps = training_state.gradient_steps + 1)
 
-        metrics = {
-            "alpha_loss": alpha_loss,
-            "actor_loss": actor_loss,
-            "critic_loss": critic_loss,
-            "alpha": jnp.exp(alpha_state.params['log_alpha']),
-        }
+        metrics = {}
         metrics.update(actor_metrics)
+        metrics.update(alpha_metrics)
         metrics.update(critic_metrics)
         
-        return (actor_state, critic_state, alpha_state, key,), metrics
+        return (training_state, key,), metrics
 
     @jax.jit
-    def training_step(actor_state, critic_state, alpha_state, env_state, buffer_state, key):
+    def training_step(training_state, env_state, buffer_state, key):
         experience_key1, experience_key2, sampling_key, training_key = jax.random.split(key, 4)
 
         # update buffer
         env_state, buffer_state = get_experience(
-            actor_state,
+            training_state.actor_state,
             env_state,
             buffer_state,
             experience_key1,
         )
-        # training_state = training_state.replace(
-        #     env_steps=training_state.env_steps + args.env_steps_per_actor_step,
-        # )
+
+        training_state = training_state.replace(
+            env_steps=training_state.env_steps + args.env_steps_per_actor_step,
+        )
 
         # sample actor-step worth of transitions
         buffer_state, transitions = replay_buffer.sample(buffer_state)
@@ -562,44 +560,40 @@ if __name__ == "__main__":
         )
 
         # take actor-step worth of training-step
-        (actor_state, critic_state, alpha_state, _,), metrics = jax.lax.scan(sgd_step, (actor_state, critic_state, alpha_state, training_key), transitions)
+        (training_state, _,), metrics = jax.lax.scan(sgd_step, (training_state, training_key), transitions)
 
-        return (actor_state, critic_state, alpha_state, env_state, buffer_state,), metrics
+        return (training_state, env_state, buffer_state,), metrics
 
     @jax.jit
     def training_epoch(
-        actor_state, critic_state, alpha_state,
-        env_state: envs.State,
+        training_state,
+        env_state,
         buffer_state,
         key,
-    ):
+    ):  
+        @jax.jit
         def f(carry, unused_t):
-            actor_state, critic_state, alpha_state, es, bs, k = carry
+            ts, es, bs, k = carry
             k, train_key = jax.random.split(k, 2)
-            (actor_state, critic_state, alpha_state, es, bs,), metrics = training_step(actor_state, critic_state, alpha_state, es, bs, train_key)
-            return (actor_state, critic_state, alpha_state, es, bs, k), metrics
+            (ts, es, bs,), metrics = training_step(ts, es, bs, train_key)
+            return (ts, es, bs, k), metrics
 
-        (actor_state, critic_state, alpha_state, env_state, buffer_state, key), metrics = jax.lax.scan(
-            f,
-            (actor_state, critic_state, alpha_state, env_state, buffer_state, key),
-            (),
-            length=args.num_training_steps_per_epoch,  # num_training_steps_per_epoch is just the number of actorsteps per epoch
-        )
+        (training_state, env_state, buffer_state, key), metrics = jax.lax.scan(f, (training_state, env_state, buffer_state, key), (), length=args.num_training_steps_per_epoch)
+        
         metrics["buffer_current_size"] = replay_buffer.size(buffer_state)
-        metrics = jax.tree_util.tree_map(jnp.mean, metrics)
-        return actor_state, critic_state, alpha_state, env_state, buffer_state, key, metrics
+        return training_state, env_state, buffer_state, metrics
 
     training_walltime = 0
-
-    for _ in range(args.num_epochs):
+    print('starting training....')
+    for ne in range(args.num_epochs):
         
         t = time.time()
 
-        epoch_key, key = jax.random.split(key)
-        actor_state, critic_state, alpha_state, env_state, buffer_state, metrics = training_epoch(actor_state, critic_state, alpha_state, env_state, buffer_state, epoch_key)
+        key, epoch_key = jax.random.split(key)
+        training_state, env_state, buffer_state, metrics = training_epoch(training_state, env_state, buffer_state, epoch_key)
         
-        # metrics = jax.tree_util.tree_map(jnp.mean, metrics)
-        # jax.tree_util.tree_map(lambda x: x.block_until_ready(), metrics)
+        metrics = jax.tree_util.tree_map(jnp.mean, metrics)
+        jax.tree_util.tree_map(lambda x: x.block_until_ready(), metrics)
 
         epoch_training_time = time.time() - t
         training_walltime += epoch_training_time
@@ -608,10 +602,20 @@ if __name__ == "__main__":
         metrics = {
             "training/sps": sps,
             "training/walltime": training_walltime,
+            "training/envsteps": training_state.env_steps.item(),
             **{f"training/{name}": value for name, value in metrics.items()},
         }
 
+        metrics = evaluator.run_evaluation(training_state.actor_state, metrics)
+
         print(metrics)
 
-# 1024 x 999 / 256 = 4000   #number of gradient steps per actor step 
-# 1024 x 62 / 4000 = 16     #ratio of env steps per gradient steps 
+        if args.track:
+            wandb.log(metrics, step=ne)
+
+            if args.wandb_mode == 'offline':
+                trigger_sync()
+
+# (50000000 - 1024 x 1000) / 50 x 1024 x 62 = 15        #number of actor steps per epoch (which is equal to the number of training steps)
+# 1024 x 999 / 256 = 4000                               #number of gradient steps per actor step 
+# 1024 x 62 / 4000 = 16                                 #ratio of env steps per gradient steps 
