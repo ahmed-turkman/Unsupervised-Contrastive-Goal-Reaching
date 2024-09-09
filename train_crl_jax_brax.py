@@ -254,7 +254,7 @@ if __name__ == "__main__":
     elif "maze" in args.env_id:
         from envs.ant_maze import AntMaze
         env = AntMaze(
-            backend=args.backend or "spring",
+            backend="spring",
             exclude_current_positions_from_observation=False,
             terminate_when_unhealthy=True,
             maze_layout_name=args.env_id[4:]
@@ -638,18 +638,26 @@ if __name__ == "__main__":
 
         metrics = evaluator.run_evaluation(training_state.actor_state, metrics)
 
+        print(metrics)
+
         if args.checkpoint_logdir:
             # Save current policy and critic params.
-            params = _(training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
+            params = (training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
             path = f"{args.checkpoint_logdir}/step_{int(training_state.env_steps)}.pkl"
             save_params(path, params)
-
+        
         if args.track:
             wandb.log(metrics, step=ne)
 
             if args.wandb_mode == 'offline':
                 trigger_sync()
-
+    
+    if args.checkpoint_logdir:
+        # Save current policy and critic params.
+        params = (training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
+        path = f"{args.checkpoint_logdir}/final.pkl"
+        save_params(path, params)
+        
 # (50000000 - 1024 x 1000) / 50 x 1024 x 62 = 15        #number of actor steps per epoch (which is equal to the number of training steps)
 # 1024 x 999 / 256 = 4000                               #number of gradient steps per actor step 
 # 1024 x 62 / 4000 = 16                                 #ratio of env steps per gradient steps
