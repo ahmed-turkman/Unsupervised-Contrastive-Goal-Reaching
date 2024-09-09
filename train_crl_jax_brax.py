@@ -5,6 +5,7 @@ import tyro
 import time
 import optax
 import wandb
+import pickle
 import random
 import wandb_osh
 import numpy as np
@@ -12,6 +13,7 @@ import flax.linen as nn
 import jax.numpy as jnp
 
 from brax import envs
+from etils import epath
 from dataclasses import dataclass
 from collections import namedtuple
 from typing import NamedTuple, Any
@@ -19,7 +21,6 @@ from wandb_osh.hooks import TriggerWandbSyncHook
 from flax.training.train_state import TrainState
 from flax.linen.initializers import variance_scaling
 
-from envs.ant import Ant
 from evaluator import CrlEvaluator
 from buffer import TrajectoryUniformSamplingQueue
 
@@ -36,7 +37,7 @@ class Args:
     wandb_dir: str = '.'
     wandb_group: str = '.'
     capture_video: bool = False
-    save_model: bool = False
+    checkpoint_logdir: str = None
 
     # Algorithm specific arguments
     env_id: str = "Ant"
@@ -178,7 +179,17 @@ class Transition(NamedTuple):
     reward: jnp.ndarray
     discount: jnp.ndarray
     extras: jnp.ndarray = ()  
-    
+
+def load_params(path: str):
+    with epath.Path(path).open('rb') as fin:
+        buf = fin.read()
+    return pickle.loads(buf)
+
+def save_params(path: str, params: Any):
+    """Saves parameters in flax format."""
+    with epath.Path(path).open('wb') as fout:
+        fout.write(pickle.dumps(params))
+                   
 if __name__ == "__main__":
 
     args = tyro.cli(Args)
@@ -218,16 +229,35 @@ if __name__ == "__main__":
     key, buffer_key, env_key, eval_env_key, actor_key, sa_key, g_key = jax.random.split(key, 7)
 
     # Environment setup
+    Config = namedtuple(
+            "Config",
+            "discount obs_dim goal_start_idx goal_end_idx unroll_length episode_length",
+        )
+    
     if args.env_id == "Ant":
+        from envs.ant import Ant
         env = Ant(
             backend="spring",
             exclude_current_positions_from_observation=False,
             terminate_when_unhealthy=True,
         )
 
-        Config = namedtuple(
-            "Config",
-            "discount obs_dim goal_start_idx goal_end_idx unroll_length episode_length",
+        config = Config(
+            discount=args.gamma,
+            obs_dim=29,
+            goal_start_idx=0,
+            goal_end_idx=2,
+            unroll_length=args.unroll_length,
+            episode_length=args.episode_length,
+        )
+
+    elif "maze" in args.env_id:
+        from envs.ant_maze import AntMaze
+        env = AntMaze(
+            backend=args.backend or "spring",
+            exclude_current_positions_from_observation=False,
+            terminate_when_unhealthy=True,
+            maze_layout_name=args.env_id[4:]
         )
 
         config = Config(
@@ -608,7 +638,11 @@ if __name__ == "__main__":
 
         metrics = evaluator.run_evaluation(training_state.actor_state, metrics)
 
-        print(metrics)
+        if args.checkpoint_logdir:
+            # Save current policy and critic params.
+            params = _(training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
+            path = f"{args.checkpoint_logdir}/step_{int(training_state.env_steps)}.pkl"
+            save_params(path, params)
 
         if args.track:
             wandb.log(metrics, step=ne)
@@ -618,4 +652,4 @@ if __name__ == "__main__":
 
 # (50000000 - 1024 x 1000) / 50 x 1024 x 62 = 15        #number of actor steps per epoch (which is equal to the number of training steps)
 # 1024 x 999 / 256 = 4000                               #number of gradient steps per actor step 
-# 1024 x 62 / 4000 = 16                                 #ratio of env steps per gradient steps 
+# 1024 x 62 / 4000 = 16                                 #ratio of env steps per gradient steps
