@@ -29,4 +29,4 @@ conda activate exp-env
 
 cd /home/rg9360/exploration
 
-python train_crl_jax_brax.py --batch_size 512 --total_env_steps 500000000 --env-id ${e} --seed ${s} --wandb-dir ${d} --wandb-mode offline --track --checkpoint
+python train_crl_jax_brax.py --batch_size 1024 --total_env_steps 500000000 --env-id ${e} --seed ${s} --wandb-dir ${d} --wandb-mode offline --track --checkpoint
