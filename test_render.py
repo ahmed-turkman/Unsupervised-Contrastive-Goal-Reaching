@@ -22,26 +22,44 @@ wandb.init(
 # wandb_osh.set_log_level("ERROR")
 # trigger_sync = TriggerWandbSyncHook()
 
-from envs.ant import Ant
-env = Ant(
-    backend="spring",
-    exclude_current_positions_from_observation=False,
-    terminate_when_unhealthy=True,
-)
 
 Config = namedtuple(
             "Config",
             "discount obs_dim goal_start_idx goal_end_idx unroll_length episode_length",
         )
 
+# from envs.ant import Ant
+# env = Ant(
+#     backend="spring",
+#     exclude_current_positions_from_observation=False,
+#     terminate_when_unhealthy=True,
+# )
+#
+# config = Config(
+#     discount=0.99,
+#     obs_dim=29,
+#     goal_start_idx=0,
+#     goal_end_idx=2,
+#     unroll_length=62,
+#     episode_length=1000,
+# )
+
+from envs.ant_maze import AntMaze
+env = AntMaze(
+            backend="spring",
+            exclude_current_positions_from_observation=False,
+            terminate_when_unhealthy=True,
+            maze_layout_name='u_maze'
+        )
+
 config = Config(
-    discount=0.99,
-    obs_dim=29,
-    goal_start_idx=0,
-    goal_end_idx=2,
-    unroll_length=62,
-    episode_length=1000,
-)
+            discount=0.99,
+            obs_dim=29,
+            goal_start_idx=0,
+            goal_end_idx=2,
+            unroll_length=62,
+            episode_length=1000,
+        )
 
 action = jnp.zeros(shape=(env.action_size,))
 jit_env_reset = jax.jit(env.reset)
@@ -54,7 +72,7 @@ def load_params(path: str):
         buf = fin.read()
     return pickle.loads(buf)
 
-params = load_params('/home/rg9360/exploration/step_9650176.pkl')
+params = load_params('/home/rg9360/exploration/step_300107776.pkl')
 
 from train_crl_jax_brax import Actor
 actor = Actor(action_size=env.action_size)
