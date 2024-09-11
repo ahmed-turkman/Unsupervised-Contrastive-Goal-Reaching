@@ -41,7 +41,7 @@ class Args:
 
     # Algorithm specific arguments
     env_id: str = "ant"
-    total_timesteps: int = 50000000
+    total_env_steps: int = 50000000
     num_epochs: int = 50
     num_envs: int = 1024
     num_eval_envs: int = 128
@@ -197,7 +197,7 @@ if __name__ == "__main__":
     args.env_steps_per_actor_step = args.num_envs * args.unroll_length
     args.num_prefill_env_steps = args.min_replay_size * args.num_envs
     args.num_prefill_actor_steps = np.ceil(args.min_replay_size / args.unroll_length)
-    args.num_training_steps_per_epoch = (args.total_timesteps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
+    args.num_training_steps_per_epoch = (args.total_env_steps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
 
     run_name = f"{args.env_id}__{args.exp_name}__{args.seed}__{int(time.time())}"
 
@@ -664,4 +664,4 @@ if __name__ == "__main__":
         
 # (50000000 - 1024 x 1000) / 50 x 1024 x 62 = 15        #number of actor steps per epoch (which is equal to the number of training steps)
 # 1024 x 999 / 256 = 4000                               #number of gradient steps per actor step 
-# 1024 x 62 / 4000 = 16                                 #ratio of env steps per gradient steps
+# 1024 x 62 / 4000 = 16                                 #ratio of env steps per gradient step
