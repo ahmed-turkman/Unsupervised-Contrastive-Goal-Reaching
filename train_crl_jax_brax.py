@@ -39,8 +39,15 @@ class Args:
     capture_video: bool = False
     checkpoint: bool = False
 
-    # Algorithm specific arguments
+    #environment specific arguments
     env_id: str = "ant"
+    episode_length: int = 1000
+    # to be filled in runtime
+    obs_dim: int = 0
+    goal_start_idx: int = 0
+    goal_end_idx: int = 0
+
+    # Algorithm specific arguments
     total_env_steps: int = 50000000
     num_epochs: int = 50
     num_envs: int = 1024
@@ -55,7 +62,6 @@ class Args:
     max_replay_size: int = 10000
     min_replay_size: int = 1000
     
-    episode_length: int = 1000
     unroll_length: int  = 62
 
     # to be filled in runtime
@@ -232,12 +238,7 @@ if __name__ == "__main__":
     key = jax.random.PRNGKey(args.seed)
     key, buffer_key, env_key, eval_env_key, actor_key, sa_key, g_key = jax.random.split(key, 7)
 
-    # Environment setup
-    Config = namedtuple(
-            "Config",
-            "discount obs_dim goal_start_idx goal_end_idx unroll_length episode_length",
-        )
-    
+    # Environment setup    
     if args.env_id == "ant":
         from envs.ant import Ant
         env = Ant(
@@ -246,14 +247,9 @@ if __name__ == "__main__":
             terminate_when_unhealthy=True,
         )
 
-        config = Config(
-            discount=args.gamma,
-            obs_dim=29,
-            goal_start_idx=0,
-            goal_end_idx=2,
-            unroll_length=args.unroll_length,
-            episode_length=args.episode_length,
-        )
+        args.obs_dim = 29
+        args.goal_start_idx = 0
+        args.goal_end_idx = 2
 
     elif "maze" in args.env_id:
         from envs.ant_maze import AntMaze
@@ -264,14 +260,9 @@ if __name__ == "__main__":
             maze_layout_name=args.env_id[4:]
         )
 
-        config = Config(
-            discount=args.gamma,
-            obs_dim=29,
-            goal_start_idx=0,
-            goal_end_idx=2,
-            unroll_length=args.unroll_length,
-            episode_length=args.episode_length,
-        )
+        args.obs_dim = 29
+        args.goal_start_idx = 0
+        args.goal_end_idx = 2
 
     else:
         raise NotImplementedError
@@ -287,13 +278,6 @@ if __name__ == "__main__":
     env_state = jax.jit(env.reset)(env_keys)
     env.step = jax.jit(env.step)
 
-    evaluator = CrlEvaluator(
-        env,
-        num_eval_envs=args.num_eval_envs,
-        episode_length=args.episode_length,
-        key=eval_env_key,
-    )
-
     # Network setup
     # Actor
     actor = Actor(action_size=action_size)
@@ -305,9 +289,9 @@ if __name__ == "__main__":
 
     # Critic
     sa_encoder = SA_encoder()
-    sa_encoder_params = sa_encoder.init(sa_key, np.ones([1, config.obs_dim]), np.ones([1, action_size]))
+    sa_encoder_params = sa_encoder.init(sa_key, np.ones([1, args.obs_dim]), np.ones([1, action_size]))
     g_encoder = G_encoder()
-    g_encoder_params = g_encoder.init(g_key, np.ones([1, config.goal_end_idx - config.goal_start_idx]))
+    g_encoder_params = g_encoder.init(g_key, np.ones([1, args.goal_end_idx - args.goal_start_idx]))
     c = jnp.asarray(0.0, dtype=jnp.float32)
     critic_state = TrainState.create(
         apply_fn=None,
@@ -323,13 +307,8 @@ if __name__ == "__main__":
         params={"log_alpha": log_alpha},
         tx=optax.adam(learning_rate=args.alpha_lr),
     )
-
-    actor.apply = jax.jit(actor.apply)
-    sa_encoder.apply = jax.jit(sa_encoder.apply)
-    g_encoder.apply = jax.jit(g_encoder.apply)
-
-    key_actor, key_sa_enc, key_g_enc = jax.random.split(key, 3)
     
+    # Trainstate
     training_state = TrainingState(
         env_steps=jnp.zeros(()),
         gradient_steps=jnp.zeros(()),
@@ -338,6 +317,7 @@ if __name__ == "__main__":
         alpha_state=alpha_state,
     )
 
+    #Replay Buffer
     dummy_obs = jnp.zeros((obs_size,))
     dummy_action = jnp.zeros((action_size,))
 
@@ -370,6 +350,21 @@ if __name__ == "__main__":
         )
     buffer_state = jax.jit(replay_buffer.init)(buffer_key)
 
+    def deterministic_actor_step(training_state, env, env_state, extra_fields):        
+        means, _ = actor.apply(training_state.actor_state.params, env_state.obs)
+        actions = nn.tanh( means )
+
+        nstate = env.step(env_state, actions)
+        state_extras = {x: nstate.info[x] for x in extra_fields}
+        
+        return nstate, Transition(
+            observation=env_state.obs,
+            action=actions,
+            reward=nstate.reward,
+            discount=1-nstate.done,
+            extras={"state_extras": state_extras},
+        )
+    
     def actor_step(actor_state, env, env_state, key, extra_fields):        
         means, log_stds = actor.apply(actor_state.params, env_state.obs)
         stds = jnp.exp(log_stds)
@@ -420,46 +415,13 @@ if __name__ == "__main__":
 
         return jax.lax.scan(f, (training_state, env_state, buffer_state, key), (), length=args.num_prefill_actor_steps)[0]
 
-    key, prefill_key = jax.random.split(key, 2)
-
-    training_state, env_state, buffer_state, _ = prefill_replay_buffer(
-        training_state, env_state, buffer_state, prefill_key
-    )
-
-    @jax.jit
-    def update_alpha(transitions, training_state, key):
-        def alpha_loss(alpha_params, transitions, actor_state, key):
-            means, log_stds = actor_state.apply_fn(actor_state.params, transitions.observation)
-            stds = jnp.exp(log_stds)
-            x_ts = means + stds * jax.random.normal(key, shape=means.shape, dtype=means.dtype)
-            y_ts = nn.tanh(x_ts)
-
-            log_prob = jax.scipy.stats.norm.logpdf(x_ts, loc=means, scale=stds)
-            log_prob -= jnp.log((1 - jnp.square(y_ts)) + 1e-6)
-            log_prob = log_prob.sum(1)
-
-            alpha = jnp.exp(alpha_params["log_alpha"])
-            alpha_loss = alpha * jnp.mean(jax.lax.stop_gradient(-log_prob - target_entropy))
-            return jnp.mean(alpha_loss)
-        
-        loss, grad = jax.value_and_grad(alpha_loss)(training_state.alpha_state.params, transitions, training_state.actor_state, key)
-        new_alpha_state = training_state.alpha_state.apply_gradients(grads=grad)
-        training_state = training_state.replace(alpha_state = new_alpha_state)
-
-        metrics = {
-            "log_alpha": training_state.alpha_state.params["log_alpha"],
-            "alpha_loss": loss
-        }
-
-        return training_state, metrics
-
     @jax.jit
     def update_actor_and_alpha(transitions, training_state, key):
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
             obs = transitions.observation           # expected_shape = batch_size, obs_size + goal_size
-            state = obs[:, :config.obs_dim]
+            state = obs[:, :args.obs_dim]
             future_state = transitions.extras["future_state"]
-            goal = future_state[:, config.goal_start_idx : config.goal_end_idx]
+            goal = future_state[:, args.goal_start_idx : args.goal_end_idx]
             observation = jnp.concatenate([state, goal], axis=1)
 
             means, log_stds = actor.apply(actor_params, observation)
@@ -496,7 +458,8 @@ if __name__ == "__main__":
         metrics = {
             "sample_entropy": -log_prob,
             "actor_loss": actorloss,
-            "alphaloss": alphaloss,   
+            "alph_aloss": alphaloss,   
+            "log_alpha": training_state.alpha_state.params["log_alpha"],
         }
 
         return training_state, metrics
@@ -506,20 +469,15 @@ if __name__ == "__main__":
         def critic_loss(critic_params, transitions, key):
             sa_encoder_params, g_encoder_params = critic_params["sa_encoder"], critic_params["g_encoder"]
             
-            obs = transitions.observation[:, :config.obs_dim]
+            obs = transitions.observation[:, :args.obs_dim]
             action = transitions.action
             
             sa_repr = sa_encoder.apply(sa_encoder_params, obs, action)
-            g_repr = g_encoder.apply(g_encoder_params, transitions.observation[:, config.obs_dim:])
+            g_repr = g_encoder.apply(g_encoder_params, transitions.observation[:, args.obs_dim:])
             
             # InfoNCE
-            logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1)) #shape = BxB
-
-            l_align, l_unif = logits, -jax.nn.logsumexp(logits, axis=1, keepdims=True)
-            critic_loss = -jnp.mean(jnp.diag(l_align + l_unif))
-
-            # equivalent but simpler:
-            # critic_loss = -jnp.mean(jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1))
+            logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1))       # shape = BxB
+            critic_loss = -jnp.mean(jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1))
 
             # logsumexp regularisation
             logsumexp = jax.nn.logsumexp(logits + 1e-6, axis=1)
@@ -530,14 +488,13 @@ if __name__ == "__main__":
             logits_pos = jnp.sum(logits * I) / jnp.sum(I)
             logits_neg = jnp.sum(logits * (1 - I)) / jnp.sum(1 - I)
 
-            return critic_loss, (logsumexp, I, correct, logits, logits_pos, logits_neg)
+            return critic_loss, (logsumexp, I, correct, logits_pos, logits_neg)
             
-        (loss, (logsumexp, I, correct, logits, logits_pos, logits_neg)), grad = jax.value_and_grad(critic_loss, has_aux=True)(training_state.critic_state.params, transitions, key)
+        (loss, (logsumexp, I, correct, logits_pos, logits_neg)), grad = jax.value_and_grad(critic_loss, has_aux=True)(training_state.critic_state.params, transitions, key)
         new_critic_state = training_state.critic_state.apply_gradients(grads=grad)
         training_state = training_state.replace(critic_state = new_critic_state)
 
         metrics = {
-            "binary_accuracy": jnp.mean((logits > 0) == I),
             "categorical_accuracy": jnp.mean(correct),
             "logits_pos": logits_pos,
             "logits_neg": logits_neg,
@@ -554,15 +511,12 @@ if __name__ == "__main__":
 
         training_state, actor_metrics = update_actor_and_alpha(transitions, training_state, actor_key)
 
-        # training_state, alpha_metrics = update_alpha(transitions, training_state, alpha_key)
-
         training_state, critic_metrics = update_critic(transitions, training_state, critic_key)
 
         training_state = training_state.replace(gradient_steps = training_state.gradient_steps + 1)
 
         metrics = {}
         metrics.update(actor_metrics)
-        # metrics.update(alpha_metrics)
         metrics.update(critic_metrics)
         
         return (training_state, key,), metrics
@@ -589,7 +543,7 @@ if __name__ == "__main__":
         # process transitions for training
         batch_keys = jax.random.split(sampling_key, transitions.observation.shape[0])
         transitions = jax.vmap(TrajectoryUniformSamplingQueue.flatten_crl_fn, in_axes=(None, 0, 0))(
-            config, transitions, batch_keys
+            (args.gamma, args.obs_dim, args.goal_start_idx, args.goal_end_idx), transitions, batch_keys
         )  
         
         transitions = jax.tree_util.tree_map(
@@ -627,6 +581,21 @@ if __name__ == "__main__":
         metrics["buffer_current_size"] = replay_buffer.size(buffer_state)
         return training_state, env_state, buffer_state, metrics
 
+    key, prefill_key = jax.random.split(key, 2)
+
+    training_state, env_state, buffer_state, _ = prefill_replay_buffer(
+        training_state, env_state, buffer_state, prefill_key
+    )
+
+    '''Setting up evaluator'''
+    evaluator = CrlEvaluator(
+        deterministic_actor_step,
+        env,
+        num_eval_envs=args.num_eval_envs,
+        episode_length=args.episode_length,
+        key=eval_env_key,
+    )
+
     training_walltime = 0
     print('starting training....')
     for ne in range(args.num_epochs):
@@ -637,7 +606,7 @@ if __name__ == "__main__":
         training_state, env_state, buffer_state, metrics = training_epoch(training_state, env_state, buffer_state, epoch_key)
         
         metrics = jax.tree_util.tree_map(jnp.mean, metrics)
-        jax.tree_util.tree_map(lambda x: x.block_until_ready(), metrics)
+        metrics = jax.tree_util.tree_map(lambda x: x.block_until_ready(), metrics)
 
         epoch_training_time = time.time() - t
         training_walltime += epoch_training_time
@@ -650,7 +619,7 @@ if __name__ == "__main__":
             **{f"training/{name}": value for name, value in metrics.items()},
         }
 
-        metrics = evaluator.run_evaluation(training_state.actor_state, metrics)
+        metrics = evaluator.run_evaluation(training_state, metrics)
 
         print(metrics)
 

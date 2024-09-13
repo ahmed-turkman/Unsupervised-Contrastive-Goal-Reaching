@@ -160,24 +160,25 @@ class TrajectoryUniformSamplingQueue():
         Because every row of matrix has consecutive indices of self.episode_length, for every
         envs_idx of envs_idxs, we will sample a random self.episode_length length sequence from 
         buffer_state.data[:, envs_idx, :]. But I don't think the code ensures that this sequence 
-        won't be across episodes? 
+        won't be across episodes?
 
-        Perhaps flatten_crl_fn takes care of this
+        flatten_crl_fn takes care of this
         '''
         batch = create_batch_vmaped(buffer_state.data[:, envs_idxs, :], matrix)
         transitions = self._unflatten_fn(batch)
         return buffer_state.replace(key=key), transitions
 
     @staticmethod
-    @functools.partial(jax.jit, static_argnames="config")
-    def flatten_crl_fn(config, transition, sample_key):
-        goal_key, transition_key = jax.random.split(sample_key)
+    @functools.partial(jax.jit, static_argnames=("buffer_config"))
+    def flatten_crl_fn(buffer_config, transition, sample_key):
+
+        gamma, obs_dim, goal_start_idx, goal_end_idx = buffer_config
 
         # Because it's vmaped transition.obs.shape is of shape (episode_len, obs_dim)
         seq_len = transition.observation.shape[0]
         arrangement = jnp.arange(seq_len)
         is_future_mask = jnp.array(arrangement[:, None] < arrangement[None], dtype=jnp.float32) # upper triangular matrix of shape seq_len, seq_len where all non-zero entries are 1
-        discount = config.discount ** jnp.array(arrangement[None] - arrangement[:, None], dtype=jnp.float32)        
+        discount = gamma ** jnp.array(arrangement[None] - arrangement[:, None], dtype=jnp.float32)        
         probs = is_future_mask * discount  
 
         # probs is an upper triangular matrix of shape seq_len, seq_len of the form:
@@ -187,7 +188,7 @@ class TrajectoryUniformSamplingQueue():
         #    [0.        , 0.        , 0.        , 0.        , 0.99      ],
         #    [0.        , 0.        , 0.        , 0.        , 0.        ]]
         # assuming seq_len = 5
-        # the same result can be obtained using probs = is_future_mask * (config.discount ** jnp.cumsum(is_future_mask, axis=-1))
+        # the same result can be obtained using probs = is_future_mask * (gamma ** jnp.cumsum(is_future_mask, axis=-1))
         
         single_trajectories = jnp.concatenate(
             [transition.extras["state_extras"]["seed"][:, jnp.newaxis].T] * seq_len, axis=0
@@ -200,12 +201,12 @@ class TrajectoryUniformSamplingQueue():
         # 1) are greater than i
         # 2) have the same seed as the ith time index
 
-        goal_index = jax.random.categorical(goal_key, jnp.log(probs))
+        goal_index = jax.random.categorical(sample_key, jnp.log(probs))
         future_state = jnp.take(transition.observation, goal_index[:-1], axis=0) #the last goal_index cannot be considered as there is no future.  
         future_action = jnp.take(transition.action, goal_index[:-1], axis=0)
-        goal = future_state[:, config.goal_start_idx : config.goal_end_idx]
-        future_state = future_state[:, : config.obs_dim]
-        state = transition.observation[:-1, : config.obs_dim] #all states are considered
+        goal = future_state[:, goal_start_idx : goal_end_idx]
+        future_state = future_state[:, : obs_dim]
+        state = transition.observation[:-1, : obs_dim] #all states are considered
         new_obs = jnp.concatenate([state, goal], axis=1)
 
         extras = {
