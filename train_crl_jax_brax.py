@@ -454,7 +454,7 @@ if __name__ == "__main__":
         return training_state, metrics
 
     @jax.jit
-    def update_actor(transitions, training_state, key):
+    def update_actor_and_alpha(transitions, training_state, key):
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
             obs = transitions.observation           # expected_shape = batch_size, obs_size + goal_size
             state = obs[:, :config.obs_dim]
@@ -480,13 +480,23 @@ if __name__ == "__main__":
 
             return actor_loss, log_prob
 
-        (loss, log_prob), grad = jax.value_and_grad(actor_loss, has_aux=True)(training_state.actor_state.params, training_state.critic_state.params, training_state.alpha_state.params['log_alpha'], transitions, key)
-        new_actor_state = training_state.actor_state.apply_gradients(grads=grad)
-        training_state = training_state.replace(actor_state = new_actor_state)
+        def alpha_loss(alpha_params, log_prob):
+            alpha = jnp.exp(alpha_params["log_alpha"])
+            alpha_loss = alpha * jnp.mean(jax.lax.stop_gradient(-log_prob - target_entropy))
+            return jnp.mean(alpha_loss)
+        
+        (actorloss, log_prob), actor_grad = jax.value_and_grad(actor_loss, has_aux=True)(training_state.actor_state.params, training_state.critic_state.params, training_state.alpha_state.params['log_alpha'], transitions, key)
+        new_actor_state = training_state.actor_state.apply_gradients(grads=actor_grad)
+
+        alphaloss, alpha_grad = jax.value_and_grad(alpha_loss)(training_state.alpha_state.params, log_prob)
+        new_alpha_state = training_state.alpha_state.apply_gradients(grads=alpha_grad)
+
+        training_state = training_state.replace(actor_state=new_actor_state, alpha_state=new_alpha_state)
 
         metrics = {
             "sample_entropy": -log_prob,
-            "actor_loss": loss
+            "actor_loss": actorloss,
+            "alphaloss": alphaloss,   
         }
 
         return training_state, metrics
@@ -540,11 +550,11 @@ if __name__ == "__main__":
     @jax.jit
     def sgd_step(carry, transitions):
         training_state, key = carry
-        key, critic_key, actor_key, alpha_key, = jax.random.split(key, 4)
+        key, critic_key, actor_key, = jax.random.split(key, 3)
 
-        training_state, actor_metrics = update_actor(transitions, training_state, actor_key)
+        training_state, actor_metrics = update_actor_and_alpha(transitions, training_state, actor_key)
 
-        training_state, alpha_metrics = update_alpha(transitions, training_state, alpha_key)
+        # training_state, alpha_metrics = update_alpha(transitions, training_state, alpha_key)
 
         training_state, critic_metrics = update_critic(transitions, training_state, critic_key)
 
@@ -552,7 +562,7 @@ if __name__ == "__main__":
 
         metrics = {}
         metrics.update(actor_metrics)
-        metrics.update(alpha_metrics)
+        # metrics.update(alpha_metrics)
         metrics.update(critic_metrics)
         
         return (training_state, key,), metrics
