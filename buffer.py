@@ -72,10 +72,6 @@ class TrajectoryUniformSamplingQueue():
             )
         self._size = min(self._data_shape[0], self._size + insert_size)
 
-    def check_can_sample(self, buffer_state, shards):
-        """Checks whether sampling can be performed. Do not JIT this method."""
-        pass
-
     def insert_internal(
         self, buffer_state, samples
     ):
@@ -106,8 +102,8 @@ class TrajectoryUniformSamplingQueue():
 
         # Update the buffer and the control numbers.
         data = jax.lax.dynamic_update_slice_in_dim(data, update, position, axis=0)
-        position = (position + len(update)) % (len(data) + 1)    # so whenever roll happens, position becomes len(data), else it is increased by len(update), what is the use of doing % (len(data) + 1)?? 
-        sample_position = jnp.maximum(0, buffer_state.sample_position + roll) #what is the use of this line? sample_position always remains 0 as roll can never be positive
+        position = (position + len(update)) % (len(data) + 1)    # so whenever roll happens position becomes len(data), else it is increased by len(update), what is the use of doing % (len(data) + 1)?? 
+        sample_position = jnp.maximum(0, buffer_state.sample_position + roll) # what is the use of this line? sample_position always remains 0 as roll can never be positive
 
         return buffer_state.replace(
             data=data,
@@ -117,10 +113,6 @@ class TrajectoryUniformSamplingQueue():
 
     def sample(self, buffer_state):
         """Sample a batch of data."""
-        self.check_can_sample(buffer_state, 1)
-        return self.sample_internal(buffer_state)
-
-    def sample_internal(self, buffer_state):
         if buffer_state.data.shape != self._data_shape:
             raise ValueError(
                 f"Data shape expected by the replay buffer ({self._data_shape}) does "
@@ -162,7 +154,8 @@ class TrajectoryUniformSamplingQueue():
         buffer_state.data[:, envs_idx, :]. But I don't think the code ensures that this sequence 
         won't be across episodes?
 
-        flatten_crl_fn takes care of this
+        it doesn't matter because the sampling is done not for one batch, but multiple minibatches. Akin to PPO, these minibatches are created by
+        shuffling the returned transitions.
         '''
         batch = create_batch_vmaped(buffer_state.data[:, envs_idxs, :], matrix)
         transitions = self._unflatten_fn(batch)
