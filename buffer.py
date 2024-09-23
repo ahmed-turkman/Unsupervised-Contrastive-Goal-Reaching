@@ -8,24 +8,12 @@ from brax.training.types import PRNGKey
 
 @flax.struct.dataclass
 class ReplayBufferState:
-  """Contains data related to a replay buffer."""
-
   data: jnp.ndarray
   insert_position: jnp.ndarray
   sample_position: jnp.ndarray
   key: PRNGKey
 
 class TrajectoryUniformSamplingQueue():
-    """
-    Base class for limited-size FIFO reply buffers.
-
-    Implements an `insert()` method which behaves like a limited-size queue.
-    I.e. it adds samples to the end of the queue and, if necessary, removes the
-    oldest samples form the queue in order to keep the maximum size within the
-    specified limit.
-
-    Derived classes must implement the `sample()` method.
-    """
     def __init__(
         self,
         max_replay_size: int,
@@ -43,7 +31,6 @@ class TrajectoryUniformSamplingQueue():
         self._data_shape = (max_replay_size, num_envs, data_size)
         self._data_dtype = dummy_flatten.dtype
         self._sample_batch_size = sample_batch_size
-        self._size = 0
         self.num_envs = num_envs
         self.episode_length = episode_length
 
@@ -56,34 +43,6 @@ class TrajectoryUniformSamplingQueue():
         )
 
     def insert(self, buffer_state, samples):
-        """Insert data into the replay buffer."""
-        self.check_can_insert(buffer_state, samples, 1)
-        return self.insert_internal(buffer_state, samples)
-    
-    def check_can_insert(self, buffer_state, samples, shards):
-        """Checks whether insert operation can be performed."""
-        assert isinstance(shards, int), "This method should not be JITed."
-        insert_size = jax.tree_util.tree_flatten(samples)[0][0].shape[0] // shards
-        if self._data_shape[0] < insert_size:
-            raise ValueError(
-                "Trying to insert a batch of samples larger than the maximum replay"
-                f" size. num_samples: {insert_size}, max replay size"
-                f" {self._data_shape[0]}"
-            )
-        self._size = min(self._data_shape[0], self._size + insert_size)
-
-    def insert_internal(
-        self, buffer_state, samples
-    ):
-        """Insert data in the replay buffer.
-
-        Args:
-          buffer_state: Buffer state
-          samples: Sample to insert with a leading batch size.
-
-        Returns:
-          New buffer state.
-        """
         if buffer_state.data.shape != self._data_shape:
             raise ValueError(
                 f"buffer_state.data.shape ({buffer_state.data.shape}) "
@@ -147,16 +106,6 @@ class TrajectoryUniformSamplingQueue():
             sample_key,
         )
 
-        '''
-        The function create_batch will be called for every envs_idxs of buffer_state.data and every row of matrix.
-        Because every row of matrix has consecutive indices of self.episode_length, for every
-        envs_idx of envs_idxs, we will sample a random self.episode_length length sequence from 
-        buffer_state.data[:, envs_idx, :]. But I don't think the code ensures that this sequence 
-        won't be across episodes?
-
-        it doesn't matter because the sampling is done not for one minibatch, but multiple minibatches. Akin to PPO, these minibatches are created by
-        shuffling the returned transitions.
-        '''
         batch = create_batch_vmaped(buffer_state.data[:, envs_idxs, :], matrix)
         transitions = self._unflatten_fn(batch)
         return buffer_state.replace(key=key), transitions
@@ -170,56 +119,35 @@ class TrajectoryUniformSamplingQueue():
         # Because it's vmaped transition.obs.shape is of shape (episode_len, obs_dim)
         seq_len = transition.observation.shape[0]
         arrangement = jnp.arange(seq_len)
-        is_future_mask = jnp.array(arrangement[:, None] < arrangement[None], dtype=jnp.float32) # upper triangular matrix of shape seq_len, seq_len where all non-zero entries are 1
+        is_future_mask = jnp.array(arrangement[:, None] < arrangement[None], dtype=jnp.float32)
         discount = gamma ** jnp.array(arrangement[None] - arrangement[:, None], dtype=jnp.float32)        
         probs = is_future_mask * discount  
-
-        # probs is an upper triangular matrix of shape seq_len, seq_len of the form:
-        #    [[0.        , 0.99      , 0.98010004, 0.970299  , 0.960596 ],
-        #    [0.        , 0.        , 0.99      , 0.98010004, 0.970299  ],
-        #    [0.        , 0.        , 0.        , 0.99      , 0.98010004],
-        #    [0.        , 0.        , 0.        , 0.        , 0.99      ],
-        #    [0.        , 0.        , 0.        , 0.        , 0.        ]]
-        # assuming seq_len = 5
         # the same result can be obtained using probs = is_future_mask * (gamma ** jnp.cumsum(is_future_mask, axis=-1))
         
         single_trajectories = jnp.concatenate(
             [transition.extras["state_extras"]["seed"][:, jnp.newaxis].T] * seq_len, axis=0
         )
-        # array of seq_len x seq_len where a row is an array of seeds that correspond to the episode index from which that time-step was collected
-        # timesteps collected from the same episode will have the same seed. All rows of the single_trajectories are same.
 
         probs = probs * jnp.equal(single_trajectories, single_trajectories.T) + jnp.eye(seq_len) * 1e-5
-        #ith row of probs will be non zero only for time indices that 
-        # 1) are greater than i
-        # 2) have the same seed as the ith time index
-
         goal_index = jax.random.categorical(sample_key, jnp.log(probs))
-        future_state = jnp.take(transition.observation, goal_index[:-1], axis=0) #the last goal_index cannot be considered as there is no future.  
-        goal = future_state[:, goal_start_idx : goal_end_idx]
-        future_state = future_state[:, : obs_dim]
-        state = transition.observation[:-1, : obs_dim] #all states are considered
+        goal = jnp.take(transition.observation, goal_index[:-1], axis=0)[:, goal_start_idx : goal_end_idx] # the last goal_index cannot be considered as there is no future.  
+
+        state = transition.observation[:-1, : obs_dim]
         new_obs = jnp.concatenate([state, goal], axis=1)
 
         extras = {
-            "policy_extras": {},
             "state_extras": {
-                "truncation": jnp.squeeze(transition.extras["state_extras"]["truncation"][:-1]),
                 "seed": jnp.squeeze(transition.extras["state_extras"]["seed"][:-1]),
             },
             "state": state,
-            "future_state": future_state,
+            "goal": goal,
         }
 
         return transition._replace(
-            observation=jnp.squeeze(new_obs),   #this has shape (num_envs, episode_length-1, obs_size)
+            observation=jnp.squeeze(new_obs), 
             action=jnp.squeeze(transition.action[:-1]),
-            reward=jnp.squeeze(transition.reward[:-1]),
-            discount=jnp.squeeze(transition.discount[:-1]),
             extras=extras,
         )
     
-    def size(self, buffer_state: ReplayBufferState) -> int:
-        return (
-            buffer_state.insert_position - buffer_state.sample_position
-        )
+    def size(self, buffer_state):
+        return (buffer_state.insert_position - buffer_state.sample_position)

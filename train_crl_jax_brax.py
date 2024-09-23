@@ -182,8 +182,6 @@ class Transition(NamedTuple):
     """Container for a transition"""
     observation: jnp.ndarray
     action: jnp.ndarray
-    reward: jnp.ndarray
-    discount: jnp.ndarray
     extras: jnp.ndarray = ()  
 
 def load_params(path: str):
@@ -324,18 +322,15 @@ if __name__ == "__main__":
     dummy_transition = Transition(
         observation=dummy_obs,
         action=dummy_action,
-        reward=0.0,
-        discount=0.0,
         extras={
             "state_extras": {
-                "truncation": 0.0,
                 "seed": 0.0,
-            }        
+            },
         },
     )
 
     def jit_wrap(buffer):
-        buffer.insert_internal = jax.jit(buffer.insert_internal)
+        buffer.insert = jax.jit(buffer.insert)
         buffer.sample = jax.jit(buffer.sample)
         return buffer
     
@@ -360,8 +355,6 @@ if __name__ == "__main__":
         return nstate, Transition(
             observation=env_state.obs,
             action=actions,
-            reward=nstate.reward,
-            discount=1-nstate.done,
             extras={"state_extras": state_extras},
         )
     
@@ -376,8 +369,6 @@ if __name__ == "__main__":
         return nstate, Transition(
             observation=env_state.obs,
             action=actions,
-            reward=nstate.reward,
-            discount=1-nstate.done,
             extras={"state_extras": state_extras},
         )
 
@@ -387,7 +378,7 @@ if __name__ == "__main__":
         def f(carry, unused_t):
             env_state, current_key = carry
             current_key, next_key = jax.random.split(current_key)
-            env_state, transition = actor_step(actor_state, env, env_state, current_key, extra_fields=("truncation", "seed"))
+            env_state, transition = actor_step(actor_state, env, env_state, current_key, extra_fields=("seed",))
             return (env_state, next_key), transition
 
         (env_state, _), data = jax.lax.scan(f, (env_state, key), (), length=args.unroll_length)
@@ -418,13 +409,11 @@ if __name__ == "__main__":
     @jax.jit
     def update_actor_and_alpha(transitions, training_state, key):
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
-            obs = transitions.observation           # expected_shape = batch_size, obs_size + goal_size
-            state = obs[:, :args.obs_dim]
-            future_state = transitions.extras["future_state"]
-            goal = future_state[:, args.goal_start_idx : args.goal_end_idx]
-            observation = jnp.concatenate([state, goal], axis=1)
 
-            means, log_stds = actor.apply(actor_params, observation)
+            state = transitions.extras["state"]
+            goal = transitions.extras["goal"]
+
+            means, log_stds = actor.apply(actor_params, transitions.observation)
             stds = jnp.exp(log_stds)
             x_ts = means + stds * jax.random.normal(key, shape=means.shape, dtype=means.dtype)
             action = nn.tanh(x_ts)
@@ -458,7 +447,7 @@ if __name__ == "__main__":
         metrics = {
             "sample_entropy": -log_prob,
             "actor_loss": actorloss,
-            "alph_aloss": alphaloss,   
+            "alpha_aloss": alphaloss,   
             "log_alpha": training_state.alpha_state.params["log_alpha"],
         }
 
@@ -469,11 +458,12 @@ if __name__ == "__main__":
         def critic_loss(critic_params, transitions, key):
             sa_encoder_params, g_encoder_params = critic_params["sa_encoder"], critic_params["g_encoder"]
             
-            obs = transitions.observation[:, :args.obs_dim]
+            state = transitions.extras["state"]
             action = transitions.action
+            goal = transitions.extras["goal"]
             
-            sa_repr = sa_encoder.apply(sa_encoder_params, obs, action)
-            g_repr = g_encoder.apply(g_encoder_params, transitions.observation[:, args.obs_dim:])
+            sa_repr = sa_encoder.apply(sa_encoder_params, state, action)
+            g_repr = g_encoder.apply(g_encoder_params, goal)
             
             # InfoNCE
             logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1))       # shape = BxB
@@ -640,7 +630,3 @@ if __name__ == "__main__":
         params = (training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
         path = f"{save_path}/final.pkl"
         save_params(path, params)
-        
-# (50000000 - 1024 x 1000) / 50 x 1024 x 62 = 15        #number of actor steps per epoch (which is equal to the number of training steps)
-# 1024 x 999 / 256 = 4000                               #number of gradient steps per actor step 
-# 1024 x 62 / 4000 = 16                                 #ratio of env steps per gradient step
