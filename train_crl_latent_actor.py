@@ -430,7 +430,6 @@ if __name__ == "__main__":
     @jax.jit
     def update_actor_and_alpha(transitions, training_state, key):
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
-
             state = transitions.extras["state"]
             goal = transitions.extras["goal"]
             sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(critic_params["sa_encoder"]), jax.lax.stop_gradient(critic_params["g_encoder"])
