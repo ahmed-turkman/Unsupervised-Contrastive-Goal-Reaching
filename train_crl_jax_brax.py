@@ -336,7 +336,7 @@ if __name__ == "__main__":
 
     def jit_wrap(buffer):
         buffer.insert_internal = jax.jit(buffer.insert_internal)
-        buffer.sample_internal = jax.jit(buffer.sample_internal)
+        buffer.sample = jax.jit(buffer.sample)
         return buffer
     
     replay_buffer = jit_wrap(

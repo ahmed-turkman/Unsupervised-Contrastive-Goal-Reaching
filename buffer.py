@@ -102,7 +102,7 @@ class TrajectoryUniformSamplingQueue():
 
         # Update the buffer and the control numbers.
         data = jax.lax.dynamic_update_slice_in_dim(data, update, position, axis=0)
-        position = (position + len(update)) % (len(data) + 1)    # so whenever roll happens position becomes len(data), else it is increased by len(update), what is the use of doing % (len(data) + 1)?? 
+        position = (position + len(update)) % (len(data) + 1)    # so whenever roll happens, position becomes len(data), else it is increased by len(update), what is the use of doing % (len(data) + 1)?? 
         sample_position = jnp.maximum(0, buffer_state.sample_position + roll) # what is the use of this line? sample_position always remains 0 as roll can never be positive
 
         return buffer_state.replace(
@@ -154,7 +154,7 @@ class TrajectoryUniformSamplingQueue():
         buffer_state.data[:, envs_idx, :]. But I don't think the code ensures that this sequence 
         won't be across episodes?
 
-        it doesn't matter because the sampling is done not for one batch, but multiple minibatches. Akin to PPO, these minibatches are created by
+        it doesn't matter because the sampling is done not for one minibatch, but multiple minibatches. Akin to PPO, these minibatches are created by
         shuffling the returned transitions.
         '''
         batch = create_batch_vmaped(buffer_state.data[:, envs_idxs, :], matrix)
@@ -196,7 +196,6 @@ class TrajectoryUniformSamplingQueue():
 
         goal_index = jax.random.categorical(sample_key, jnp.log(probs))
         future_state = jnp.take(transition.observation, goal_index[:-1], axis=0) #the last goal_index cannot be considered as there is no future.  
-        future_action = jnp.take(transition.action, goal_index[:-1], axis=0)
         goal = future_state[:, goal_start_idx : goal_end_idx]
         future_state = future_state[:, : obs_dim]
         state = transition.observation[:-1, : obs_dim] #all states are considered
@@ -210,7 +209,6 @@ class TrajectoryUniformSamplingQueue():
             },
             "state": state,
             "future_state": future_state,
-            "future_action": future_action,
         }
 
         return transition._replace(
