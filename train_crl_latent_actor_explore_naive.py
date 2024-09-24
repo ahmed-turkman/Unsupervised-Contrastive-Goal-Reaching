@@ -346,7 +346,7 @@ if __name__ == "__main__":
                 dummy_data_sample=dummy_transition,
                 sample_batch_size=args.batch_size,
                 num_envs=args.num_envs,
-                episode_length=args.episode_length,
+                sequence_length=args.episode_length,
             )
         )
     buffer_state = jax.jit(replay_buffer.init)(buffer_key)

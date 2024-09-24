@@ -20,7 +20,7 @@ class TrajectoryUniformSamplingQueue():
         dummy_data_sample,
         sample_batch_size: int,
         num_envs: int,
-        episode_length: int,
+        sequence_length: int,
     ):
 
         self._flatten_fn = jax.vmap(jax.vmap(lambda x: flatten_util.ravel_pytree(x)[0]))
@@ -32,7 +32,7 @@ class TrajectoryUniformSamplingQueue():
         self._data_dtype = dummy_flatten.dtype
         self._sample_batch_size = sample_batch_size
         self.num_envs = num_envs
-        self.episode_length = episode_length
+        self.sequence_length = sequence_length
 
     def init(self, key):
         return ReplayBufferState(
@@ -100,9 +100,9 @@ class TrajectoryUniformSamplingQueue():
 
         matrix = create_matrix(
             shape,
-            self.episode_length,
+            self.sequence_length,
             buffer_state.sample_position,
-            buffer_state.insert_position - self.episode_length,
+            buffer_state.insert_position - self.sequence_length,
             sample_key,
         )
 
