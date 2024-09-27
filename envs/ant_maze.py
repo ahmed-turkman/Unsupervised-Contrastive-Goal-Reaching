@@ -119,11 +119,20 @@ def make_maze(maze_layout_name, maze_size_scaling):
     if maze_layout_name == "u_maze":
         maze_layout = U_MAZE
         maze_eval_layouts = {'easy': U_MAZE_EASY_EVAL, 'hard': U_MAZE_HARD_EVAL}
+    elif maze_layout_name == "u_maze_sg":
+        maze_layout = U_MAZE_HARD_EVAL
+        maze_eval_layouts = {'easy': U_MAZE_EASY_EVAL, 'hard': U_MAZE_HARD_EVAL}
     elif maze_layout_name == "big_maze":
         maze_layout = BIG_MAZE
         maze_eval_layouts = {'easy': BIG_MAZE_EASY_EVAL, 'hard': BIG_MAZE_HARD_EVAL}
+    elif maze_layout_name == "big_maze_sg":
+        maze_layout = BIG_MAZE_HARD_EVAL
+        maze_eval_layouts = {'easy': BIG_MAZE_EASY_EVAL, 'hard': BIG_MAZE_HARD_EVAL}
     elif maze_layout_name == "hardest_maze":
         maze_layout = HARDEST_MAZE
+        maze_eval_layouts = {'easy': HARDEST_MAZE_EASY_EVAL, 'hard': HARDEST_MAZE_HARD_EVAL}
+    elif maze_layout_name == "hardest_maze_sg":
+        maze_layout = HARDEST_MAZE_HARD_EVAL
         maze_eval_layouts = {'easy': HARDEST_MAZE_EASY_EVAL, 'hard': HARDEST_MAZE_HARD_EVAL}
     else:
         raise ValueError(f"Unknown maze layout: {maze_layout_name}")
