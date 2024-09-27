@@ -129,62 +129,65 @@ class EvalMetrics:
   episode_steps: jax.Array
 
 class EvalWrapper(Wrapper):
-	"""Brax env with eval metrics."""	
-	def reset(self, rng):
-		reset_state = self.env.reset(rng)
-		reset_state.metrics['reward'] = reset_state.reward
-		eval_metrics = EvalMetrics(
-			episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, reset_state.metrics),
-			active_episodes=jnp.ones_like(reset_state.reward),
-			episode_steps=jnp.zeros_like(reset_state.reward),
-		)
-		reset_state.info['eval_metrics'] = eval_metrics
-		return reset_state
+    """Brax env with eval metrics."""	
+    def reset(self, rng):
+        reset_state = self.env.reset(rng)
+        reset_state.metrics['reward'] = reset_state.reward
+        reset_state.metrics['reward'] = reset_state.reward
+        tmp_dict = reset_state.metrics.copy()
+        tmp_dict.pop('coverage_map', None)
+        eval_metrics = EvalMetrics(
+        episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, tmp_dict),
+            active_episodes=jnp.ones_like(reset_state.reward),
+            episode_steps=jnp.zeros_like(reset_state.reward),
+        )
+        reset_state.info['eval_metrics'] = eval_metrics
+        return reset_state
 
-	def reset_with_specific_target_settings(self, rng, possible_goals):
-		reset_state = self.env.reset_with_specific_target_settings(rng, possible_goals)
-		reset_state.metrics['reward'] = reset_state.reward
-		tmp_dict = reset_state.metrics.copy()
-		tmp_dict.pop('coverage_map', None)
-		eval_metrics = EvalMetrics(
-			episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, tmp_dict),
-			active_episodes=jnp.ones_like(reset_state.reward),
-			episode_steps=jnp.zeros_like(reset_state.reward),
-		)
-		reset_state.info['eval_metrics'] = eval_metrics
-		return reset_state
+    def reset_with_specific_target_settings(self, rng, possible_goals):
+        reset_state = self.env.reset_with_specific_target_settings(rng, possible_goals)
+        reset_state.metrics['reward'] = reset_state.reward
+        tmp_dict = reset_state.metrics.copy()
+        tmp_dict.pop('coverage_map', None)
+        eval_metrics = EvalMetrics(
+            episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, tmp_dict),
+            active_episodes=jnp.ones_like(reset_state.reward),
+            episode_steps=jnp.zeros_like(reset_state.reward),
+        )
+        reset_state.info['eval_metrics'] = eval_metrics
+        return reset_state
 
-	def step(self, state, action):
-		state_metrics = state.info['eval_metrics']
-		
-		if not isinstance(state_metrics, EvalMetrics):
-			raise ValueError(f'Incorrect type for state_metrics: {type(state_metrics)}')
-		del state.info['eval_metrics']
+    def step(self, state, action):
+        state_metrics = state.info['eval_metrics']
+        
+        if not isinstance(state_metrics, EvalMetrics):
+            raise ValueError(f'Incorrect type for state_metrics: {type(state_metrics)}')
+        del state.info['eval_metrics']
 
-		nstate = self.env.step(state, action)
-		nstate.metrics['reward'] = nstate.reward
-		
-		episode_steps = jnp.where(
-			state_metrics.active_episodes,
-			nstate.info['steps'],
-			state_metrics.episode_steps,
-		)
+        nstate = self.env.step(state, action)
+        nstate.metrics['reward'] = nstate.reward
+        
+        episode_steps = jnp.where(
+            state_metrics.active_episodes,
+            nstate.info['steps'],
+            state_metrics.episode_steps,
+        )
           
-		tmp_dict = nstate.metrics.copy()
-		tmp_dict.pop('coverage_map', None)
-		episode_metrics = jax.tree_util.tree_map(
-			lambda a, b: a + b * state_metrics.active_episodes,
-			state_metrics.episode_metrics,
-			tmp_dict,
-		)
-    
-		active_episodes = state_metrics.active_episodes * (1 - nstate.done)
+        tmp_dict = nstate.metrics.copy()
+        tmp_dict.pop('coverage_map', None)
+        episode_metrics = jax.tree_util.tree_map(
+            lambda a, b: a + b * state_metrics.active_episodes,
+            state_metrics.episode_metrics,
+            tmp_dict,
+        )
 
-		eval_metrics = EvalMetrics(
-			episode_metrics=episode_metrics,
-			active_episodes=active_episodes,
-			episode_steps=episode_steps,
-		)
+        active_episodes = state_metrics.active_episodes * (1 - nstate.done)
 
-		nstate.info['eval_metrics'] = eval_metrics
-		return nstate
+        eval_metrics = EvalMetrics(
+            episode_metrics=episode_metrics,
+            active_episodes=active_episodes,
+            episode_steps=episode_steps,
+        )
+
+        nstate.info['eval_metrics'] = eval_metrics
+        return nstate

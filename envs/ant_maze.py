@@ -31,7 +31,7 @@ U_MAZE = [[1, 1, 1, 1, 1],
 U_MAZE_EASY_EVAL = [[1, 1, 1, 1, 1],
                     [1, R, G, G, 1],
                     [1, 1, 1, G, 1],
-                    [1, 0, 0, 0, 1],
+                    [1, G, G, G, 1],
                     [1, 1, 1, 1, 1]]
 
 U_MAZE_HARD_EVAL = [[1, 1, 1, 1, 1],
@@ -50,12 +50,12 @@ BIG_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1],
             [1, 1, 1, 1, 1, 1, 1, 1]]
 
 BIG_MAZE_EASY_EVAL = [[1, 1, 1, 1, 1, 1, 1, 1],
-                    [1, R, G, 1, 1, 0, 0, 1],
-                    [1, G, G, 1, G, G, 0, 1],
+                    [1, R, G, 1, 1, G, G, 1],
+                    [1, G, G, 1, G, G, G, 1],
                     [1, 1, G, G, G, 1, 1, 1],
-                    [1, 0, G, 1, G, 0, 0, 1],
-                    [1, 0, 1, 0, 0, 1, 0, 1],
-                    [1, 0, 0, 0, 1, 0, 0, 1],
+                    [1, G, G, 1, G, G, G, 1],
+                    [1, G, 1, G, G, 1, G, 1],
+                    [1, G, G, G, 1, G, G, 1],
                     [1, 1, 1, 1, 1, 1, 1, 1]]
 
 BIG_MAZE_HARD_EVAL = [[1, 1, 1, 1, 1, 1, 1, 1],
@@ -78,24 +78,14 @@ HARDEST_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
                 [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
 
 HARDEST_MAZE_EASY_EVAL =   [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-                            [1, R, G, G, G, 1, 0, 0, 0, 0, 0, 1],
-                            [1, G, 1, 1, G, 1, 0, 1, 0, 1, 0, 1],
-                            [1, G, G, G, G, G, 0, 1, 0, 0, 0, 1],
-                            [1, G, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1],
-                            [1, G, G, 1, 0, 1, 0, 0, 0, 0, 0, 1],
-                            [1, 1, G, 1, 0, 1, 0, 1, 0, 1, 1, 1],
-                            [1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+                            [1, R, G, G, G, 1, G, G, G, G, G, 1],
+                            [1, G, 1, 1, G, 1, G, 1, G, 1, G, 1],
+                            [1, G, G, G, G, G, G, 1, G, G, G, 1],
+                            [1, G, 1, 1, 1, 1, G, 1, 1, 1, G, 1],
+                            [1, G, G, 1, G, 1, G, G, G, G, G, 1],
+                            [1, 1, G, 1, G, 1, G, 1, G, 1, 1, 1],
+                            [1, G, G, 1, G, G, G, 1, G, G, G, 1],
                             [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
-
-HARDEST_MAZE_MEDIUM_EVAL =     [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-                                [1, R, 0, 0, 0, 1, G, 0, 0, 0, 0, 1],
-                                [1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1],
-                                [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
-                                [1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1],
-                                [1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1],
-                                [1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1],
-                                [1, G, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
-                                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
 
 HARDEST_MAZE_HARD_EVAL =     [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
                                 [1, R, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
@@ -134,7 +124,7 @@ def make_maze(maze_layout_name, maze_size_scaling):
         maze_eval_layouts = {'easy': BIG_MAZE_EASY_EVAL, 'hard': BIG_MAZE_HARD_EVAL}
     elif maze_layout_name == "hardest_maze":
         maze_layout = HARDEST_MAZE
-        maze_eval_layouts = {'easy': HARDEST_MAZE_EASY_EVAL, 'medium': HARDEST_MAZE_MEDIUM_EVAL, 'hard': HARDEST_MAZE_HARD_EVAL}
+        maze_eval_layouts = {'easy': HARDEST_MAZE_EASY_EVAL, 'hard': HARDEST_MAZE_HARD_EVAL}
     else:
         raise ValueError(f"Unknown maze layout: {maze_layout_name}")
     

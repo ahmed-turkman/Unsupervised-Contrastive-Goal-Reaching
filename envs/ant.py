@@ -24,6 +24,8 @@ class Ant(PipelineEnv):
         reset_noise_scale=0.1,
         exclude_current_positions_from_observation=False,
         backend="generalized",
+        goal_sampling_radius=10,
+        coverage_scaling_factor=10,
         **kwargs,
     ):
         path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'assets', "ant.xml")
@@ -68,6 +70,9 @@ class Ant(PipelineEnv):
         self._exclude_current_positions_from_observation = (
             exclude_current_positions_from_observation
         )
+        self.goal_sampling_radius = goal_sampling_radius
+        self.x_len, self.y_len = 2 * self.goal_sampling_radius, 2 * self.goal_sampling_radius
+        self.coverage_scaling_factor = coverage_scaling_factor
 
         if self._use_contact_forces:
             raise NotImplementedError("use_contact_forces not implemented.")
@@ -105,7 +110,8 @@ class Ant(PipelineEnv):
             "forward_reward": zero,
             "dist": zero,
             "success": zero,
-            "success_easy": zero
+            "success_easy": zero,
+            "coverage_map": jnp.zeros((self.x_len * self.coverage_scaling_factor, self.y_len * self.coverage_scaling_factor))
         }
         info = {"seed": 0}
         state = State(pipeline_state, obs, reward, done, metrics)
@@ -157,7 +163,8 @@ class Ant(PipelineEnv):
             y_velocity=velocity[1],
             dist=dist,
             success=success,
-            success_easy=success_easy
+            success_easy=success_easy,
+            coverage_map=state.metrics['coverage_map']
         )
         state.info.update(info)
         return state.replace(
@@ -180,8 +187,8 @@ class Ant(PipelineEnv):
     def _random_target(self, rng: jax.Array) -> Tuple[jax.Array, jax.Array]:
         """Returns a target location in a random circle slightly above xy plane."""
         rng, rng1, rng2 = jax.random.split(rng, 3)
-        dist = 10
+        
         ang = jnp.pi * 2.0 * jax.random.uniform(rng2)
-        target_x = dist * jnp.cos(ang)
-        target_y = dist * jnp.sin(ang)
+        target_x = self.goal_sampling_radius * jnp.cos(ang)
+        target_y = self.goal_sampling_radius * jnp.sin(ang)
         return rng, jnp.array([target_x, target_y])
