@@ -143,9 +143,9 @@ class AntPush(PipelineEnv):
         success = jnp.array(dist < 0.5, dtype=float)
         success_easy = jnp.array(dist < 2., dtype=float)
 
-        scaled_coverage_points = (obs[:2] * self.coverage_scaling_factor).astype(jnp.int32)
-        coverage = state.metrics['coverage_map']
-        coverage = coverage.at[scaled_coverage_points[0], scaled_coverage_points[1]].set(1.0)
+        # scaled_coverage_points = (obs[:2] * self.coverage_scaling_factor).astype(jnp.int32)
+        # coverage = state.metrics['coverage_map']
+        # coverage = coverage.at[scaled_coverage_points[0], scaled_coverage_points[1]].set(1.0)
 
         state.metrics.update(
             reward_survive=healthy_reward,
@@ -160,7 +160,7 @@ class AntPush(PipelineEnv):
             dist=dist,
             success=success,
             success_easy=success_easy,
-            coverage_map=coverage
+            coverage_map=state.metrics['coverage_map']
         )
         state.info.update(info)
         return state.replace(
