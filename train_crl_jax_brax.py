@@ -9,13 +9,11 @@ import pickle
 import random
 import wandb_osh
 import numpy as np
-import flax.linen as nn
 import jax.numpy as jnp
+import flax.linen as nn
 
-from brax import envs
 from etils import epath
 from dataclasses import dataclass
-from collections import namedtuple
 from typing import NamedTuple, Any
 from wandb_osh.hooks import TriggerWandbSyncHook
 from flax.training.train_state import TrainState
@@ -23,6 +21,7 @@ from flax.linen.initializers import variance_scaling
 
 from evaluator import CrlEvaluator
 from buffer import TrajectoryUniformSamplingQueue
+from envs.wrappers import EpisodeWrapper, VmapWrapper, AutoResetWrapper
 
 @dataclass
 class Args:
@@ -173,6 +172,7 @@ class Actor(nn.Module):
 class TrainingState:
     """Contains training state for the learner"""
     env_steps: jnp.ndarray
+    env_coverage: jnp.ndarray
     gradient_steps: jnp.ndarray
     actor_state: TrainState
     critic_state: TrainState
@@ -248,8 +248,9 @@ if __name__ == "__main__":
         args.obs_dim = 29
         args.goal_start_idx = 0
         args.goal_end_idx = 2
+        plot_coverage=False
 
-    elif "maze" in args.env_id:
+    elif "maze" in args.env_id and "ant" in args.env_id:
         from envs.ant_maze import AntMaze
         env = AntMaze(
             backend="spring",
@@ -261,14 +262,27 @@ if __name__ == "__main__":
         args.obs_dim = 29
         args.goal_start_idx = 0
         args.goal_end_idx = 2
+        plot_coverage=True
+
+    elif args.env_id == "ant_push":
+        from envs.ant_push import AntPush
+        env = AntPush(
+            backend="mjx",
+            exclude_current_positions_from_observation=False,
+            terminate_when_unhealthy=True,
+        )
+
+        args.obs_dim = 31
+        args.goal_start_idx = 0
+        args.goal_end_idx = 2
+        plot_coverage=False
 
     else:
         raise NotImplementedError
 
-    env = envs.training.wrap(
-        env,
-        episode_length=args.episode_length,
-    )
+    env = EpisodeWrapper(env, args.episode_length, action_repeat=1)
+    env = VmapWrapper(env)
+    env = AutoResetWrapper(env)
 
     obs_size = env.observation_size
     action_size = env.action_size
@@ -310,6 +324,7 @@ if __name__ == "__main__":
     training_state = TrainingState(
         env_steps=jnp.zeros(()),
         gradient_steps=jnp.zeros(()),
+        env_coverage=jnp.zeros((env.x_len * env.coverage_scaling_factor, env.y_len * env.coverage_scaling_factor)),
         actor_state=actor_state,
         critic_state=critic_state,
         alpha_state=alpha_state,
@@ -358,42 +373,43 @@ if __name__ == "__main__":
             extras={"state_extras": state_extras},
         )
     
-    def actor_step(actor_state, env, env_state, key, extra_fields):        
-        means, log_stds = actor.apply(actor_state.params, env_state.obs)
+    def actor_step(training_state, env, env_state, key, extra_fields):        
+        means, log_stds = actor.apply(training_state.actor_state.params, env_state.obs)
         stds = jnp.exp(log_stds)
         actions = nn.tanh( means + stds * jax.random.normal(key, shape=means.shape, dtype=means.dtype) )
 
         nstate = env.step(env_state, actions)
         state_extras = {x: nstate.info[x] for x in extra_fields}
+        training_state = training_state.replace(env_coverage = jnp.clip(training_state.env_coverage + jnp.sum(nstate.metrics['coverage_map'], axis=0), a_min=0, a_max=1))
         
-        return nstate, Transition(
-            observation=env_state.obs,
-            action=actions,
-            extras={"state_extras": state_extras},
-        )
+        return training_state, nstate, Transition(
+                                            observation=env_state.obs,
+                                            action=actions,
+                                            extras={"state_extras": state_extras},
+                                        )
 
     @jax.jit
-    def get_experience(actor_state, env_state, buffer_state, key):
+    def get_experience(training_state, env_state, buffer_state, key):
         @jax.jit
         def f(carry, unused_t):
-            env_state, current_key = carry
+            training_state, env_state, current_key = carry
             current_key, next_key = jax.random.split(current_key)
-            env_state, transition = actor_step(actor_state, env, env_state, current_key, extra_fields=("seed",))
-            return (env_state, next_key), transition
+            training_state, env_state, transition = actor_step(training_state, env, env_state, current_key, extra_fields=("seed",))
+            return (training_state, env_state, next_key), transition
 
-        (env_state, _), data = jax.lax.scan(f, (env_state, key), (), length=args.unroll_length)
+        (training_state, env_state, _), data = jax.lax.scan(f, (training_state, env_state, key), (), length=args.unroll_length)
 
         buffer_state = replay_buffer.insert(buffer_state, data)
-        return env_state, buffer_state
-
+        return training_state, env_state, buffer_state
+    
     def prefill_replay_buffer(training_state, env_state, buffer_state, key):
         @jax.jit
         def f(carry, unused):
             del unused
             training_state, env_state, buffer_state, key = carry
             key, new_key = jax.random.split(key)
-            env_state, buffer_state = get_experience(
-                training_state.actor_state,
+            training_state, env_state, buffer_state = get_experience(
+                training_state,
                 env_state,
                 buffer_state,
                 key,
@@ -516,8 +532,8 @@ if __name__ == "__main__":
         experience_key1, experience_key2, sampling_key, training_key = jax.random.split(key, 4)
 
         # update buffer
-        env_state, buffer_state = get_experience(
-            training_state.actor_state,
+        training_state, env_state, buffer_state = get_experience(
+            training_state,
             env_state,
             buffer_state,
             experience_key1,
@@ -571,12 +587,6 @@ if __name__ == "__main__":
         metrics["buffer_current_size"] = replay_buffer.size(buffer_state)
         return training_state, env_state, buffer_state, metrics
 
-    key, prefill_key = jax.random.split(key, 2)
-
-    training_state, env_state, buffer_state, _ = prefill_replay_buffer(
-        training_state, env_state, buffer_state, prefill_key
-    )
-
     '''Setting up evaluator'''
     evaluator = CrlEvaluator(
         deterministic_actor_step,
@@ -584,6 +594,12 @@ if __name__ == "__main__":
         num_eval_envs=args.num_eval_envs,
         episode_length=args.episode_length,
         key=eval_env_key,
+    )
+
+    print('prefilling replay buffer....')
+    key, prefill_key = jax.random.split(key, 2)
+    training_state, env_state, buffer_state, _ = prefill_replay_buffer(
+        training_state, env_state, buffer_state, prefill_key
     )
 
     training_walltime = 0
@@ -612,6 +628,8 @@ if __name__ == "__main__":
         metrics = evaluator.run_evaluation(training_state, metrics)
 
         print(metrics)
+
+        if plot_coverage: metrics['media/coverage'] = wandb.Image(np.array(training_state.env_coverage))
 
         if args.checkpoint:
             # Save current policy and critic params.
