@@ -5,6 +5,20 @@ from flax import struct
 from brax.envs.base import Wrapper
 from typing import Callable, Dict, Optional, Tuple
 
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+from matplotlib.colors import ListedColormap, BoundaryNorm
+
+def plot_image(image, rect_width, rect_height):
+    colors = ['white', 'black']  # Add more colors if needed
+    cmap = ListedColormap(colors)
+
+    bounds = [-0.5, 0.5, 1.5]  # Define boundaries around the values 0 and 1
+    norm = BoundaryNorm(bounds, cmap.N)
+
+    plt.imshow(image, cmap=cmap, norm=norm, origin='lower', extent=[0, rect_width, 0, rect_height])
+    plt.show()
+
 # from https://github.com/google/brax/blob/main/brax/envs/wrappers/training.py
 
 class EpisodeWrapper(Wrapper):
@@ -130,8 +144,10 @@ class EvalWrapper(Wrapper):
 	def reset_with_specific_target_settings(self, rng, possible_goals):
 		reset_state = self.env.reset_with_specific_target_settings(rng, possible_goals)
 		reset_state.metrics['reward'] = reset_state.reward
+		tmp_dict = reset_state.metrics.copy()
+		tmp_dict.pop('coverage_map', None)
 		eval_metrics = EvalMetrics(
-			episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, reset_state.metrics),
+			episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, tmp_dict),
 			active_episodes=jnp.ones_like(reset_state.reward),
 			episode_steps=jnp.zeros_like(reset_state.reward),
 		)
@@ -140,24 +156,28 @@ class EvalWrapper(Wrapper):
 
 	def step(self, state, action):
 		state_metrics = state.info['eval_metrics']
+		
 		if not isinstance(state_metrics, EvalMetrics):
 			raise ValueError(f'Incorrect type for state_metrics: {type(state_metrics)}')
 		del state.info['eval_metrics']
 
 		nstate = self.env.step(state, action)
 		nstate.metrics['reward'] = nstate.reward
+		
 		episode_steps = jnp.where(
 			state_metrics.active_episodes,
 			nstate.info['steps'],
 			state_metrics.episode_steps,
 		)
-		
+          
+		tmp_dict = nstate.metrics.copy()
+		tmp_dict.pop('coverage_map', None)
 		episode_metrics = jax.tree_util.tree_map(
 			lambda a, b: a + b * state_metrics.active_episodes,
 			state_metrics.episode_metrics,
-			nstate.metrics,
+			tmp_dict,
 		)
-
+    
 		active_episodes = state_metrics.active_episodes * (1 - nstate.done)
 
 		eval_metrics = EvalMetrics(

@@ -1,14 +1,19 @@
 import os
-from typing import Tuple
+import jax
+import mujoco
+import xml.etree.ElementTree as ET
 
 from brax import base
 from brax import math
-from brax.envs.base import PipelineEnv, State
+from flax import struct
 from brax.io import mjcf
-import jax
-from jax import numpy as jp
-import mujoco
-import xml.etree.ElementTree as ET
+from jax import numpy as jnp
+from typing import Tuple, Dict
+from brax.envs.base import PipelineEnv, State
+
+@struct.dataclass
+class EvalGoals:
+	eval_goals: Dict[str, jax.Array]
 
 # This is based on original Ant environment from Brax
 # https://github.com/google/brax/blob/main/brax/envs/ant.py
@@ -17,18 +22,23 @@ import xml.etree.ElementTree as ET
 RESET = R = 'r'
 GOAL = G = 'g'
 
-
 U_MAZE = [[1, 1, 1, 1, 1],
           [1, R, G, G, 1],
           [1, 1, 1, G, 1],
           [1, G, G, G, 1],
           [1, 1, 1, 1, 1]]
 
-U_MAZE_EVAL = [[1, 1, 1, 1, 1],
-               [1, R, 0, 0, 1],
-               [1, 1, 1, 0, 1],
-               [1, G, G, G, 1],
-               [1, 1, 1, 1, 1]]
+U_MAZE_EASY_EVAL = [[1, 1, 1, 1, 1],
+                    [1, R, G, G, 1],
+                    [1, 1, 1, G, 1],
+                    [1, G, G, G, 1],
+                    [1, 1, 1, 1, 1]]
+
+U_MAZE_HARD_EVAL = [[1, 1, 1, 1, 1],
+                    [1, R, 0, 0, 1],
+                    [1, 1, 1, 0, 1],
+                    [1, G, 0, 0, 1],
+                    [1, 1, 1, 1, 1]]
 
 BIG_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1],
             [1, R, G, 1, 1, G, G, 1],
@@ -39,14 +49,23 @@ BIG_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1],
             [1, G, G, G, 1, G, G, 1],
             [1, 1, 1, 1, 1, 1, 1, 1]]
 
-BIG_MAZE_EVAL = [[1, 1, 1, 1, 1, 1, 1, 1],
-                 [1, R, 0, 1, 1, G, G, 1],
-                 [1, 0, 0, 1, 0, G, G, 1],
-                 [1, 1, 0, 0, 0, 1, 1, 1],
-                 [1, 0, 0, 1, 0, 0, 0, 1],
-                 [1, 0, 1, G, 0, 1, G, 1],
-                 [1, 0, G, G, 1, G, G, 1],
-                 [1, 1, 1, 1, 1, 1, 1, 1]]
+BIG_MAZE_EASY_EVAL = [[1, 1, 1, 1, 1, 1, 1, 1],
+                    [1, R, G, 1, 1, 0, 0, 1],
+                    [1, G, G, 1, G, G, 0, 1],
+                    [1, 1, G, G, G, 1, 1, 1],
+                    [1, 0, G, 1, G, 0, 0, 1],
+                    [1, 0, 1, 0, 0, 1, 0, 1],
+                    [1, 0, 0, 0, 1, 0, 0, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1]]
+
+BIG_MAZE_HARD_EVAL = [[1, 1, 1, 1, 1, 1, 1, 1],
+                    [1, R, 0, 1, 1, G, G, 1],
+                    [1, 0, 0, 1, 0, 0, G, 1],
+                    [1, 1, 0, 0, 0, 1, 1, 1],
+                    [1, 0, 0, 1, 0, 0, 0, 1],
+                    [1, 0, 1, 0, 0, 1, 0, 1],
+                    [1, 0, 0, G, 1, G, G, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1]]
 
 HARDEST_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
                 [1, R, G, G, G, 1, G, G, G, G, G, 1],
@@ -57,6 +76,36 @@ HARDEST_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
                 [1, 1, G, 1, G, 1, G, 1, G, 1, 1, 1],
                 [1, G, G, 1, G, G, G, 1, G, G, G, 1],
                 [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
+
+HARDEST_MAZE_EASY_EVAL =   [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                            [1, R, G, G, G, 1, 0, 0, 0, 0, 0, 1],
+                            [1, G, 1, 1, G, 1, 0, 1, 0, 1, 0, 1],
+                            [1, G, G, G, G, G, 0, 1, 0, 0, 0, 1],
+                            [1, G, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1],
+                            [1, G, G, 1, 0, 1, 0, 0, 0, 0, 0, 1],
+                            [1, 1, G, 1, 0, 1, 0, 1, 0, 1, 1, 1],
+                            [1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+                            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
+
+HARDEST_MAZE_MEDIUM_EVAL =     [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                                [1, R, 0, 0, 0, 1, G, 0, 0, 0, 0, 1],
+                                [1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+                                [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
+                                [1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1],
+                                [1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1],
+                                [1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1],
+                                [1, G, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+                                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
+
+HARDEST_MAZE_HARD_EVAL =     [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                                [1, R, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+                                [1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+                                [1, 0, 0, 0, 0, 0, 0, 1, G, 0, 0, 1],
+                                [1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1],
+                                [1, 0, 0, 1, G, 1, 0, 0, 0, 0, 0, 1],
+                                [1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1],
+                                [1, 0, 0, 1, 0, 0, 0, 1, 0, 0, G, 1],
+                                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
 
 MAZE_HEIGHT = 0.5
 
@@ -73,20 +122,19 @@ def find_goals(structure, size_scaling):
             if structure[i][j] == GOAL:
                 goals.append([i * size_scaling, j * size_scaling])
 
-    return jp.array(goals)
+    return jnp.array(goals)
 
 # Create a xml with maze and a list of possible goal positions
 def make_maze(maze_layout_name, maze_size_scaling):
     if maze_layout_name == "u_maze":
         maze_layout = U_MAZE
-    elif maze_layout_name == "u_maze_eval":
-        maze_layout = U_MAZE_EVAL
+        maze_eval_layouts = {'easy': U_MAZE_EASY_EVAL, 'hard': U_MAZE_HARD_EVAL}
     elif maze_layout_name == "big_maze":
         maze_layout = BIG_MAZE
-    elif maze_layout_name == "big_maze_eval":
-        maze_layout = BIG_MAZE_EVAL
+        maze_eval_layouts = {'easy': BIG_MAZE_EASY_EVAL, 'hard': BIG_MAZE_HARD_EVAL}
     elif maze_layout_name == "hardest_maze":
         maze_layout = HARDEST_MAZE
+        maze_eval_layouts = {'easy': HARDEST_MAZE_EASY_EVAL, 'medium': HARDEST_MAZE_MEDIUM_EVAL, 'hard': HARDEST_MAZE_HARD_EVAL}
     else:
         raise ValueError(f"Unknown maze layout: {maze_layout_name}")
     
@@ -94,6 +142,12 @@ def make_maze(maze_layout_name, maze_size_scaling):
 
     robot_x, robot_y = find_robot(maze_layout, maze_size_scaling)
     possible_goals = find_goals(maze_layout, maze_size_scaling)
+
+    eval_possible_goals = {}
+    for key, value in maze_eval_layouts.items():
+        eval_possible_goals[key] = find_goals(value, maze_size_scaling)
+
+    eval_possible_goals = EvalGoals(eval_goals=eval_possible_goals)
 
     tree = ET.parse(xml_path)
     worldbody = tree.find(".//worldbody")
@@ -118,7 +172,9 @@ def make_maze(maze_layout_name, maze_size_scaling):
                     rgba="0.7 0.5 0.3 1.0",
                 )
 
-    
+    length = (len(maze_layout) - 1) * maze_size_scaling
+    width = (len(maze_layout[0]) - 1) * maze_size_scaling
+
     torso = tree.find(".//numeric[@name='init_qpos']")
     data = torso.get("data")
     torso.set("data", f"{robot_x} {robot_y} " + data) 
@@ -126,7 +182,12 @@ def make_maze(maze_layout_name, maze_size_scaling):
     tree = tree.getroot()
     xml_string = ET.tostring(tree)
     
-    return xml_string, possible_goals
+    return xml_string, possible_goals, eval_possible_goals, (int(length), int(width))
+
+def random_target_fn(possible_goals, rng: jax.Array) -> Tuple[jax.Array, jax.Array]:
+    """Returns a random target location chosen from possibilities specified in the maze layout."""
+    idx = jax.random.randint(rng, (1,), 0, len(possible_goals))
+    return rng, jnp.array(possible_goals[idx])[0]
 
 class AntMaze(PipelineEnv):
     def __init__(
@@ -139,16 +200,17 @@ class AntMaze(PipelineEnv):
         healthy_z_range=(0.2, 1.0),
         contact_force_range=(-1.0, 1.0),
         reset_noise_scale=0.1,
-        exclude_current_positions_from_observation=True,
+        exclude_current_positions_from_observation=False,
         backend="generalized",
         maze_layout_name="u_maze",
         maze_size_scaling=4.0,
+        coverage_scaling_factor=10,
         **kwargs,
     ):
-        xml_string, possible_goals = make_maze(maze_layout_name, maze_size_scaling)
-
+        xml_string, possible_goals, eval_possible_goals, (self.x_len, self.y_len) = make_maze(maze_layout_name, maze_size_scaling)
         sys = mjcf.loads(xml_string)
         self.possible_goals = possible_goals
+        self.eval_possible_goals = eval_possible_goals
 
         n_frames = 5
 
@@ -170,7 +232,7 @@ class AntMaze(PipelineEnv):
             # TODO: does the same actuator strength work as in spring
             sys = sys.replace(
                 actuator=sys.actuator.replace(
-                    gear=200 * jp.ones_like(sys.actuator.gear)
+                    gear=200 * jnp.ones_like(sys.actuator.gear)
                 )
             )
 
@@ -189,13 +251,13 @@ class AntMaze(PipelineEnv):
         self._exclude_current_positions_from_observation = (
             exclude_current_positions_from_observation
         )
+        self.coverage_scaling_factor = coverage_scaling_factor
 
         if self._use_contact_forces:
             raise NotImplementedError("use_contact_forces not implemented.")
 
-    def reset(self, rng: jax.Array) -> State:
+    def reset_with_specific_target_settings(self, rng, possible_goals):
         """Resets the environment to an initial state."""
-
         rng, rng1, rng2 = jax.random.split(rng, 3)
 
         low, hi = -self._reset_noise_scale, self._reset_noise_scale
@@ -205,14 +267,14 @@ class AntMaze(PipelineEnv):
         qd = hi * jax.random.normal(rng2, (self.sys.qd_size(),))
 
         # set the target q, qd
-        _, target = self._random_target(rng)
+        _, target = random_target_fn(possible_goals, rng)
         q = q.at[-2:].set(target)
         qd = qd.at[-2:].set(0)
 
         pipeline_state = self.pipeline_init(q, qd)
         obs = self._get_obs(pipeline_state)
 
-        reward, done, zero = jp.zeros(3)
+        reward, done, zero = jnp.zeros(3)
         metrics = {
             "reward_forward": zero,
             "reward_survive": zero,
@@ -226,7 +288,49 @@ class AntMaze(PipelineEnv):
             "forward_reward": zero,
             "dist": zero,
             "success": zero,
-            "success_easy": zero
+            "success_easy": zero,
+            "coverage_map": jnp.zeros((self.x_len * self.coverage_scaling_factor, self.y_len * self.coverage_scaling_factor))
+        }
+        info = {"seed": 0}
+        state = State(pipeline_state, obs, reward, done, metrics)
+        state.info.update(info)
+        return state
+
+    def reset(self, rng: jax.Array) -> State:
+        """Resets the environment to an initial state."""
+
+        rng, rng1, rng2 = jax.random.split(rng, 3)
+
+        low, hi = -self._reset_noise_scale, self._reset_noise_scale
+        q = self.sys.init_q + jax.random.uniform(
+            rng1, (self.sys.q_size(),), minval=low, maxval=hi
+        )
+        qd = hi * jax.random.normal(rng2, (self.sys.qd_size(),))
+
+        # set the target q, qd
+        _, target = random_target_fn(self.possible_goals, rng)
+        q = q.at[-2:].set(target)
+        qd = qd.at[-2:].set(0)
+
+        pipeline_state = self.pipeline_init(q, qd)
+        obs = self._get_obs(pipeline_state)
+
+        reward, done, zero = jnp.zeros(3)
+        metrics = {
+            "reward_forward": zero,
+            "reward_survive": zero,
+            "reward_ctrl": zero,
+            "reward_contact": zero,
+            "x_position": zero,
+            "y_position": zero,
+            "distance_from_origin": zero,
+            "x_velocity": zero,
+            "y_velocity": zero,
+            "forward_reward": zero,
+            "dist": zero,
+            "success": zero,
+            "success_easy": zero,
+            "coverage_map": jnp.zeros((self.x_len * self.coverage_scaling_factor, self.y_len * self.coverage_scaling_factor))
         }
         info = {"seed": 0}
         state = State(pipeline_state, obs, reward, done, metrics)
@@ -240,7 +344,7 @@ class AntMaze(PipelineEnv):
         pipeline_state = self.pipeline_step(pipeline_state0, action)
 
         if "steps" in state.info.keys():
-            seed = state.info["seed"] + jp.where(state.info["steps"], 0, 1)
+            seed = state.info["seed"] + jnp.where(state.info["steps"], 0, 1)
         else:
             seed = state.info["seed"]
         info = {"seed": seed}
@@ -249,22 +353,27 @@ class AntMaze(PipelineEnv):
         forward_reward = velocity[0]
 
         min_z, max_z = self._healthy_z_range
-        is_healthy = jp.where(pipeline_state.x.pos[0, 2] < min_z, 0.0, 1.0)
-        is_healthy = jp.where(pipeline_state.x.pos[0, 2] > max_z, 0.0, is_healthy)
+        is_healthy = jnp.where(pipeline_state.x.pos[0, 2] < min_z, 0.0, 1.0)
+        is_healthy = jnp.where(pipeline_state.x.pos[0, 2] > max_z, 0.0, is_healthy)
         if self._terminate_when_unhealthy:
             healthy_reward = self._healthy_reward
         else:
             healthy_reward = self._healthy_reward * is_healthy
-        ctrl_cost = self._ctrl_cost_weight * jp.sum(jp.square(action))
+        ctrl_cost = self._ctrl_cost_weight * jnp.sum(jnp.square(action))
         contact_cost = 0.0
 
         obs = self._get_obs(pipeline_state)
         done = 1.0 - is_healthy if self._terminate_when_unhealthy else 0.0
 
-        dist = jp.linalg.norm(obs[:2] - obs[-2:])
-        success = jp.array(dist < 0.5, dtype=float)
-        success_easy = jp.array(dist < 2., dtype=float)
+        dist = jnp.linalg.norm(obs[:2] - obs[-2:])
+        success = jnp.array(dist < 0.5, dtype=float)
+        success_easy = jnp.array(dist < 2., dtype=float)
         reward = -dist + healthy_reward - ctrl_cost - contact_cost
+
+        scaled_coverage_points = (obs[:2] * self.coverage_scaling_factor).astype(jnp.int32)
+        coverage = state.metrics['coverage_map']
+        coverage = coverage.at[scaled_coverage_points[0], scaled_coverage_points[1]].set(1.0)
+
         state.metrics.update(
             reward_forward=forward_reward,
             reward_survive=healthy_reward,
@@ -278,7 +387,8 @@ class AntMaze(PipelineEnv):
             forward_reward=forward_reward,
             dist=dist,
             success=success,
-            success_easy=success_easy
+            success_easy=success_easy,
+            coverage_map=coverage
         )
         state.info.update(info)
         return state.replace(
@@ -295,9 +405,4 @@ class AntMaze(PipelineEnv):
         if self._exclude_current_positions_from_observation:
             qpos = qpos[2:]
 
-        return jp.concatenate([qpos] + [qvel] + [target_pos])
-
-    def _random_target(self, rng: jax.Array) -> Tuple[jax.Array, jax.Array]:
-        """Returns a random target location chosen from possibilities specified in the maze layout."""
-        idx = jax.random.randint(rng, (1,), 0, len(self.possible_goals))
-        return rng, jp.array(self.possible_goals[idx])[0]
+        return jnp.concatenate([qpos] + [qvel] + [target_pos])
