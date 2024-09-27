@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #SBATCH --job-name=jax-gcrl
-#SBATCH --time=20:00:00
+#SBATCH --time=30:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -13,7 +13,7 @@
 
 seed=('1' '2' '3')
 
-env=('ant_u_maze' 'ant_big_maze' 'ant_hardest_maze')
+env=('ant_push' 'ant_big_maze' 'ant_hardest_maze')
 
 s=${seed[$(((SLURM_ARRAY_TASK_ID-1) % 3))]}
 echo ${s}
