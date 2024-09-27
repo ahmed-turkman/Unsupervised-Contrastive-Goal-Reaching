@@ -9,16 +9,6 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from matplotlib.colors import ListedColormap, BoundaryNorm
 
-def plot_image(image, rect_width, rect_height):
-    colors = ['white', 'black']  # Add more colors if needed
-    cmap = ListedColormap(colors)
-
-    bounds = [-0.5, 0.5, 1.5]  # Define boundaries around the values 0 and 1
-    norm = BoundaryNorm(bounds, cmap.N)
-
-    plt.imshow(image, cmap=cmap, norm=norm, origin='lower', extent=[0, rect_width, 0, rect_height])
-    plt.show()
-
 # from https://github.com/google/brax/blob/main/brax/envs/wrappers/training.py
 
 class EpisodeWrapper(Wrapper):

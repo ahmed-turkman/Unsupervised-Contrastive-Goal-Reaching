@@ -21,7 +21,7 @@ from flax.linen.initializers import variance_scaling
 
 from evaluator import CrlEvaluator
 from buffer import TrajectoryUniformSamplingQueue
-from envs.wrappers import EpisodeWrapper, VmapWrapper, AutoResetWrapper, plot_image
+from envs.wrappers import EpisodeWrapper, VmapWrapper, AutoResetWrapper
 
 @dataclass
 class Args:
