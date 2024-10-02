@@ -174,7 +174,6 @@ class Actor(nn.Module):
 class TrainingState:
     """Contains training state for the learner"""
     env_steps: jnp.ndarray
-    env_coverage: jnp.ndarray
     gradient_steps: jnp.ndarray
     actor_state: TrainState
     critic_state: TrainState
@@ -250,7 +249,6 @@ if __name__ == "__main__":
         args.obs_dim = 29
         args.goal_start_idx = 0
         args.goal_end_idx = 2
-        plot_coverage=False
 
     elif "maze" in args.env_id and "ant" in args.env_id:
         from envs.ant_maze import AntMaze
@@ -264,7 +262,6 @@ if __name__ == "__main__":
         args.obs_dim = 29
         args.goal_start_idx = 0
         args.goal_end_idx = 2
-        plot_coverage=True
 
     elif args.env_id == "ant_push":
         from envs.ant_push import AntPush
@@ -277,7 +274,6 @@ if __name__ == "__main__":
         args.obs_dim = 31
         args.goal_start_idx = 0
         args.goal_end_idx = 2
-        plot_coverage=False
 
     else:
         raise NotImplementedError
@@ -330,7 +326,6 @@ if __name__ == "__main__":
     training_state = TrainingState(
         env_steps=jnp.zeros(()),
         gradient_steps=jnp.zeros(()),
-        env_coverage=jnp.zeros((env.x_len * env.coverage_scaling_factor, env.y_len * env.coverage_scaling_factor)),
         actor_state=actor_state,
         critic_state=critic_state,
         alpha_state=alpha_state,
@@ -394,7 +389,6 @@ if __name__ == "__main__":
 
         nstate = env.step(env_state, actions)
         state_extras = {x: nstate.info[x] for x in extra_fields}
-        training_state = training_state.replace(env_coverage = jnp.clip(training_state.env_coverage + jnp.sum(nstate.metrics['coverage_map'], axis=0), a_min=0, a_max=1))
         
         return training_state, nstate, Transition(
                                             observation=env_state.obs,
@@ -452,7 +446,6 @@ if __name__ == "__main__":
 
             nstate = env.step(env_state, actions)
             state_extras = {x: nstate.info[x] for x in ("seed",)}
-            training_state = training_state.replace(env_coverage = jnp.clip(training_state.env_coverage + jnp.sum(nstate.metrics['coverage_map'], axis=0), a_min=0, a_max=1))
 
             transition = Transition(
                 observation=env_state.obs,
@@ -677,7 +670,6 @@ if __name__ == "__main__":
 
         print(metrics)
 
-        if plot_coverage: metrics['media/coverage'] = wandb.Image(np.array(training_state.env_coverage))
 
         if args.checkpoint:
             # Save current policy and critic params.

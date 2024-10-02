@@ -25,7 +25,6 @@ class Ant(PipelineEnv):
         exclude_current_positions_from_observation=False,
         backend="generalized",
         goal_sampling_radius=10,
-        coverage_scaling_factor=10,
         **kwargs,
     ):
         path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'assets', "ant.xml")
@@ -72,7 +71,6 @@ class Ant(PipelineEnv):
         )
         self.goal_sampling_radius = goal_sampling_radius
         self.x_len, self.y_len = 2 * self.goal_sampling_radius, 2 * self.goal_sampling_radius
-        self.coverage_scaling_factor = coverage_scaling_factor
 
         if self._use_contact_forces:
             raise NotImplementedError("use_contact_forces not implemented.")
@@ -111,7 +109,6 @@ class Ant(PipelineEnv):
             "dist": zero,
             "success": zero,
             "success_easy": zero,
-            "coverage_map": jnp.zeros((self.x_len * self.coverage_scaling_factor, self.y_len * self.coverage_scaling_factor))
         }
         info = {"seed": 0}
         state = State(pipeline_state, obs, reward, done, metrics)
@@ -164,7 +161,6 @@ class Ant(PipelineEnv):
             dist=dist,
             success=success,
             success_easy=success_easy,
-            coverage_map=state.metrics['coverage_map']
         )
         state.info.update(info)
         return state.replace(

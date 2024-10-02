@@ -203,7 +203,6 @@ class AntMaze(PipelineEnv):
         backend="generalized",
         maze_layout_name="u_maze",
         maze_size_scaling=4.0,
-        coverage_scaling_factor=10,
         **kwargs,
     ):
         xml_string, possible_goals, eval_possible_goals, (self.x_len, self.y_len) = make_maze(maze_layout_name, maze_size_scaling)
@@ -250,7 +249,6 @@ class AntMaze(PipelineEnv):
         self._exclude_current_positions_from_observation = (
             exclude_current_positions_from_observation
         )
-        self.coverage_scaling_factor = coverage_scaling_factor
 
         if self._use_contact_forces:
             raise NotImplementedError("use_contact_forces not implemented.")
@@ -288,7 +286,6 @@ class AntMaze(PipelineEnv):
             "dist": zero,
             "success": zero,
             "success_easy": zero,
-            "coverage_map": jnp.zeros((self.x_len * self.coverage_scaling_factor, self.y_len * self.coverage_scaling_factor))
         }
         info = {"seed": 0}
         state = State(pipeline_state, obs, reward, done, metrics)
@@ -329,7 +326,6 @@ class AntMaze(PipelineEnv):
             "dist": zero,
             "success": zero,
             "success_easy": zero,
-            "coverage_map": jnp.zeros((self.x_len * self.coverage_scaling_factor, self.y_len * self.coverage_scaling_factor))
         }
         info = {"seed": 0}
         state = State(pipeline_state, obs, reward, done, metrics)
@@ -369,10 +365,6 @@ class AntMaze(PipelineEnv):
         success_easy = jnp.array(dist < 2., dtype=float)
         reward = -dist + healthy_reward - ctrl_cost - contact_cost
 
-        scaled_coverage_points = (obs[:2] * self.coverage_scaling_factor).astype(jnp.int32)
-        coverage = state.metrics['coverage_map']
-        coverage = coverage.at[scaled_coverage_points[0], scaled_coverage_points[1]].set(1.0)
-
         state.metrics.update(
             reward_forward=forward_reward,
             reward_survive=healthy_reward,
@@ -387,7 +379,6 @@ class AntMaze(PipelineEnv):
             dist=dist,
             success=success,
             success_easy=success_easy,
-            coverage_map=coverage
         )
         state.info.update(info)
         return state.replace(

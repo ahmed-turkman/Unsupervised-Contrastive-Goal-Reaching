@@ -123,11 +123,8 @@ class EvalWrapper(Wrapper):
     def reset(self, rng):
         reset_state = self.env.reset(rng)
         reset_state.metrics['reward'] = reset_state.reward
-        reset_state.metrics['reward'] = reset_state.reward
-        tmp_dict = reset_state.metrics.copy()
-        tmp_dict.pop('coverage_map', None)
         eval_metrics = EvalMetrics(
-        episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, tmp_dict),
+        episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, reset_state.metrics),
             active_episodes=jnp.ones_like(reset_state.reward),
             episode_steps=jnp.zeros_like(reset_state.reward),
         )
@@ -137,10 +134,8 @@ class EvalWrapper(Wrapper):
     def reset_with_specific_target_settings(self, rng, possible_goals):
         reset_state = self.env.reset_with_specific_target_settings(rng, possible_goals)
         reset_state.metrics['reward'] = reset_state.reward
-        tmp_dict = reset_state.metrics.copy()
-        tmp_dict.pop('coverage_map', None)
         eval_metrics = EvalMetrics(
-            episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, tmp_dict),
+            episode_metrics=jax.tree_util.tree_map(jnp.zeros_like, reset_state.metrics),
             active_episodes=jnp.ones_like(reset_state.reward),
             episode_steps=jnp.zeros_like(reset_state.reward),
         )
@@ -162,13 +157,11 @@ class EvalWrapper(Wrapper):
             nstate.info['steps'],
             state_metrics.episode_steps,
         )
-          
-        tmp_dict = nstate.metrics.copy()
-        tmp_dict.pop('coverage_map', None)
+        
         episode_metrics = jax.tree_util.tree_map(
             lambda a, b: a + b * state_metrics.active_episodes,
             state_metrics.episode_metrics,
-            tmp_dict,
+            nstate.metrics,
         )
 
         active_episodes = state_metrics.active_episodes * (1 - nstate.done)
