@@ -100,7 +100,7 @@ class SA_encoder(nn.Module):
         x = nn.Dense(1024, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         x = normalize(x)
         x = nn.swish(x)
-        x = nn.Dense(args.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        x = nn.Dense(64, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         return x
     
 class G_encoder(nn.Module):
@@ -128,7 +128,7 @@ class G_encoder(nn.Module):
         x = nn.Dense(1024, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         x = normalize(x)
         x = nn.swish(x)
-        x = nn.Dense(args.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        x = nn.Dense(64, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         return x
 
 class Actor(nn.Module):

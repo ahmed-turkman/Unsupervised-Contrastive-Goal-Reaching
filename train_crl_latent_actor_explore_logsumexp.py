@@ -100,7 +100,7 @@ class SA_encoder(nn.Module):
         x = nn.Dense(1024, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         x = normalize(x)
         x = nn.swish(x)
-        x = nn.Dense(args.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        x = nn.Dense(64, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         return x
     
 class G_encoder(nn.Module):
@@ -128,7 +128,7 @@ class G_encoder(nn.Module):
         x = nn.Dense(1024, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         x = normalize(x)
         x = nn.swish(x)
-        x = nn.Dense(args.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        x = nn.Dense(64, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         return x
 
 class Actor(nn.Module):
@@ -520,7 +520,7 @@ if __name__ == "__main__":
         metrics = {
             "sample_entropy": -log_prob,
             "actor_loss": actorloss,
-            "alph_aloss": alphaloss,   
+            "alpha_aloss": alphaloss,   
             "log_alpha": training_state.alpha_state.params["log_alpha"],
         }
 
@@ -531,11 +531,12 @@ if __name__ == "__main__":
         def critic_loss(critic_params, transitions, key):
             sa_encoder_params, g_encoder_params = critic_params["sa_encoder"], critic_params["g_encoder"]
             
-            obs = transitions.observation[:, :args.obs_dim]
+            state = transitions.extras["state"]
+            goal = transitions.extras["goal"] 
             action = transitions.action
             
-            sa_repr = sa_encoder.apply(sa_encoder_params, obs, action)
-            g_repr = g_encoder.apply(g_encoder_params, transitions.observation[:, args.obs_dim:])
+            sa_repr = sa_encoder.apply(sa_encoder_params, state, action)
+            g_repr = g_encoder.apply(g_encoder_params, goal)
             
             # InfoNCE
             logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1)) #shape = BxB
