@@ -133,6 +133,7 @@ class TrajectoryUniformSamplingQueue():
         goal = jnp.take(transition.observation, goal_index[:-1], axis=0)[:, goal_start_idx : goal_end_idx] # the last goal_index cannot be considered as there is no future.  
 
         state = transition.observation[:-1, : obs_dim]
+        commanded_goal = transition.observation[:-1, obs_dim:]
         new_obs = jnp.concatenate([state, goal], axis=1)
 
         extras = {
@@ -141,6 +142,7 @@ class TrajectoryUniformSamplingQueue():
             },
             "state": state,
             "goal": goal,
+            "commanded_goal": commanded_goal,
         }
 
         return transition._replace(
