@@ -1,5 +1,0 @@
-2
-ant_ball
-wandb: Tracking run with wandb version 0.17.9
-wandb: W&B syncing is set to `offline` in this directory.  
-wandb: Run `wandb online` or set WANDB_MODE=online to enable cloud syncing.

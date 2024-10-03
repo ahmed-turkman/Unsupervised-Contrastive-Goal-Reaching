@@ -1,6 +1,0 @@
-2
-humanoid
-wandb: Tracking run with wandb version 0.17.9
-wandb: W&B syncing is set to `offline` in this directory.  
-wandb: Run `wandb online` or set WANDB_MODE=online to enable cloud syncing.
-2024-10-02 22:45:18.365783: W external/xla/xla/service/hlo_rematerialization.cc:2941] Can't reduce memory use below 34.07GiB (36582291223 bytes) by rematerialization; only reduced to 34.51GiB (37058938624 bytes), down from 34.51GiB (37058942736 bytes) originally
