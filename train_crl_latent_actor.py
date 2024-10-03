@@ -287,11 +287,11 @@ if __name__ == "__main__":
     elif args.env_id == "ant_ball":
         from envs.ant_ball import AntBall
 
-        env = AntBall("spring")
+        env = AntBall(backend="spring")
 
         args.obs_dim = 31
-        args.goal_start_idx = 28
-        args.goal_end_idx = 30
+        args.goal_start_idx = -4
+        args.goal_end_idx = -2
 
     else:
         raise NotImplementedError

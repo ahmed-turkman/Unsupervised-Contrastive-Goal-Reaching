@@ -1,0 +1,6 @@
+2
+ant_ball
+wandb: Tracking run with wandb version 0.17.9
+wandb: W&B syncing is set to `offline` in this directory.  
+wandb: Run `wandb online` or set WANDB_MODE=online to enable cloud syncing.
+slurmstepd: error: *** JOB 59437546 ON della-l01g3 CANCELLED AT 2024-10-03T10:20:07 ***
