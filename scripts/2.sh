@@ -7,13 +7,13 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=gpu80
-#SBATCH --array=1-3
+#SBATCH --array=1-6
 #SBATCH --mail-type=end
 #SBATCH --mail-user=rg9360@princeton.edu
 
 seed=('1' '2' '3')
 
-env=('ant_ball')
+env=('ant_ball' 'humanoid')
 
 s=${seed[$(((SLURM_ARRAY_TASK_ID-1) % 3))]}
 echo ${s}

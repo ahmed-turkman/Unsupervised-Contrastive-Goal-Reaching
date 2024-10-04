@@ -8,6 +8,8 @@ render-*
 
 *.ipynb
 
+scripts/*.out
+
 saved/
 
 wandb/
