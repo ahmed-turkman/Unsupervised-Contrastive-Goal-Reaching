@@ -75,8 +75,8 @@ class Args:
     """the number of training steps per epoch(computed in runtime)"""
 
 class SA_encoder(nn.Module):
+    rep_size: int
     norm_type = "layer_norm"
-    rep_size = 64
     @nn.compact
     def __call__(self, s: jnp.ndarray, a: jnp.ndarray):
 
@@ -105,8 +105,8 @@ class SA_encoder(nn.Module):
         return x
     
 class G_encoder(nn.Module):
+    rep_size: int
     norm_type = "layer_norm"
-    rep_size = 64
     @nn.compact
     def __call__(self, g: jnp.ndarray):
 
