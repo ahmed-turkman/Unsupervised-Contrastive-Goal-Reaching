@@ -6,6 +6,8 @@ sample.py
 
 render-*
 
+*.ipynb
+
 saved/
 
 wandb/
