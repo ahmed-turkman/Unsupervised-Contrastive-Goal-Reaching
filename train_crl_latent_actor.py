@@ -76,6 +76,7 @@ class Args:
 
 class SA_encoder(nn.Module):
     norm_type = "layer_norm"
+    rep_size = 64
     @nn.compact
     def __call__(self, s: jnp.ndarray, a: jnp.ndarray):
 
@@ -100,11 +101,12 @@ class SA_encoder(nn.Module):
         x = nn.Dense(1024, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         x = normalize(x)
         x = nn.swish(x)
-        x = nn.Dense(64, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        x = nn.Dense(self.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         return x
     
 class G_encoder(nn.Module):
     norm_type = "layer_norm"
+    rep_size = 64
     @nn.compact
     def __call__(self, g: jnp.ndarray):
 
@@ -128,7 +130,7 @@ class G_encoder(nn.Module):
         x = nn.Dense(1024, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         x = normalize(x)
         x = nn.swish(x)
-        x = nn.Dense(64, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        x = nn.Dense(self.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         return x
 
 class Actor(nn.Module):
@@ -316,9 +318,9 @@ if __name__ == "__main__":
     )
 
     # Critic
-    sa_encoder = SA_encoder()
+    sa_encoder = SA_encoder(rep_size=args.rep_size)
     sa_encoder_params = sa_encoder.init(sa_key, np.ones([1, args.obs_dim]), np.ones([1, action_size]))
-    g_encoder = G_encoder()
+    g_encoder = G_encoder(rep_size=args.rep_size)
     g_encoder_params = g_encoder.init(g_key, np.ones([1, args.goal_end_idx - args.goal_start_idx]))
     c = jnp.asarray(0.0, dtype=jnp.float32)
     critic_state = TrainState.create(
