@@ -276,6 +276,15 @@ if __name__ == "__main__":
         args.obs_dim = 31
         args.goal_start_idx = 0
         args.goal_end_idx = 2
+    
+    elif args.env_id == "ant_ball":
+        from envs.ant_ball import AntBall
+
+        env = AntBall(backend="spring")
+
+        args.obs_dim = 31
+        args.goal_start_idx = -4
+        args.goal_end_idx = -2
 
     elif args.env_id == "humanoid":
         from envs.humanoid import Humanoid
@@ -286,14 +295,14 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 3
 
-    elif args.env_id == "ant_ball":
-        from envs.ant_ball import AntBall
+    elif args.env_id == "humanoid_standup":
+        from envs.humanoid_standup import HumanoidStandup
 
-        env = AntBall(backend="spring")
+        env=HumanoidStandup(backend="generalized")
 
-        args.obs_dim = 31
-        args.goal_start_idx = -4
-        args.goal_end_idx = -2
+        args.obs_dim = 244
+        args.goal_start_idx = 0
+        args.goal_end_idx = 1
 
     else:
         raise NotImplementedError
