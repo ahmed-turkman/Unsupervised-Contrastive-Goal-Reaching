@@ -344,6 +344,18 @@ if __name__ == "__main__":
         args.obs_dim = 31
         args.goal_start_idx = 0
         args.goal_end_idx = 2
+    
+    elif args.env_id == "ant_push_diverse":
+        from envs.ant_push_diverse import AntPushDiverse
+        env = AntPushDiverse(
+            backend="mjx",
+            exclude_current_positions_from_observation=False,
+            terminate_when_unhealthy=True,
+        )
+
+        args.obs_dim = 31
+        args.goal_start_idx = 0
+        args.goal_end_idx = 2
 
     elif args.env_id == "ant_ball":
         from envs.ant_ball import AntBall
