@@ -12,6 +12,8 @@ scripts/*.out
 
 saved/
 
+notebooks/
+
 wandb/
 
 videos/
