@@ -77,7 +77,11 @@ class AntPushDiverse(PipelineEnv):
         self.eval_possible_goals = EvalGoals( eval_goals= {
             'hard' : jnp.array([
             [16., 8.],
-            [8., 16.]])
+            [8., 16.]]),
+
+            'easy' : jnp.array([
+            [0., 8.],
+            [8., 0.]])
         } )
 
         if self._use_contact_forces:
