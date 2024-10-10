@@ -331,7 +331,7 @@ if __name__ == "__main__":
     sa_encoder_params = sa_encoder.init(sa_key, np.ones([1, args.obs_dim]), np.ones([1, action_size]))
     g_encoder = G_encoder(rep_size=args.rep_size)
     g_encoder_params = g_encoder.init(g_key, np.ones([1, args.goal_end_idx - args.goal_start_idx]))
-    c = jnp.asarray(0.0, dtype=jnp.float32)
+
     critic_state = TrainState.create(
         apply_fn=None,
         params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params},
