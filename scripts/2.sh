@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #SBATCH --job-name=jax-gcrl
-#SBATCH --time=30:00:00
+#SBATCH --time=60:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -13,7 +13,7 @@
 
 seed=('1' '2' '3')
 
-env=('humanoid_standup')
+env=('humanoid')
 
 s=${seed[$(((SLURM_ARRAY_TASK_ID-1) % 3))]}
 echo ${s}
@@ -29,4 +29,4 @@ conda activate exp-env
 
 cd /home/rg9360/exploration
 
-python train_crl_latent_actor_explore_logsumexp.py --total_env_steps 1000000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint
+python train_crlg_latent_actor_explore_logsumexp.py --total_env_steps 3000000000 --num_epochs 100 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint
