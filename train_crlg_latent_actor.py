@@ -237,7 +237,7 @@ if __name__ == "__main__":
     random.seed(args.seed)
     np.random.seed(args.seed)
     key = jax.random.PRNGKey(args.seed)
-    key, buffer_key, env_key, eval_env_key, actor_key, sa_key, g_key = jax.random.split(key, 7)
+    key, buffer_key, env_key, eval_env_key, actor_key, sag_key, g_key = jax.random.split(key, 7)
     
     # Environment setup    
     if args.env_id == "ant":
@@ -340,7 +340,7 @@ if __name__ == "__main__":
 
     # Critic
     sag_encoder = SAG_encoder(rep_size=args.rep_size)
-    sag_encoder_params = sag_encoder.init(sa_key, np.ones([1, args.obs_dim]), np.ones([1, action_size]), np.ones([1, args.goal_end_idx - args.goal_start_idx]))
+    sag_encoder_params = sag_encoder.init(sag_key, np.ones([1, args.obs_dim]), np.ones([1, action_size]), np.ones([1, args.goal_end_idx - args.goal_start_idx]))
     g_encoder = G_encoder(rep_size=args.rep_size)
     g_encoder_params = g_encoder.init(g_key, np.ones([1, args.goal_end_idx - args.goal_start_idx]))
     c = jnp.asarray(0.0, dtype=jnp.float32)
