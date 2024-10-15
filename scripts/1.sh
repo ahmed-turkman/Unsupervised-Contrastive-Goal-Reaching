@@ -7,7 +7,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=gpu80
-#SBATCH --array=1-15
+#SBATCH --array=1-9
 #SBATCH --mail-type=end
 #SBATCH --mail-user=rg9360@princeton.edu
 
