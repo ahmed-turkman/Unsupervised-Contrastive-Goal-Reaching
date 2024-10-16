@@ -7,13 +7,13 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=gpu80
-#SBATCH --array=1-9
+#SBATCH --array=1-6
 #SBATCH --mail-type=end
 #SBATCH --mail-user=rg9360@princeton.edu
 
 seed=('1' '2' '3')
 
-env=('ant_big_maze' 'ant_ball' 'humanoid_standup')
+env=('ant_hardest_maze' 'ant_push')
 
 s=${seed[$(((SLURM_ARRAY_TASK_ID-1) % 3))]}
 echo ${s}
@@ -29,4 +29,4 @@ conda activate exp-env
 
 cd /home/rg9360/exploration
 
-python train_crl_latent_actor_explore_hardmax.py --total_env_steps 300000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint
+python train_crl_latent_actor_proper_game.py --total_env_steps 300000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint

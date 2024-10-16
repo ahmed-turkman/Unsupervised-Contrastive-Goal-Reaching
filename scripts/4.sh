@@ -29,4 +29,4 @@ conda activate exp-env
 
 cd /home/rg9360/exploration
 
-python train_crl_latent_actor_explore_hardmax.py --total_env_steps 300000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint
+python train_crl_latent_actor_proper_game.py --total_env_steps 300000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint

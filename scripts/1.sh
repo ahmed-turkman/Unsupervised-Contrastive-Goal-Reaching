@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #SBATCH --job-name=jax-gcrl
-#SBATCH --time=12:00:00
+#SBATCH --time=9:50:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -13,7 +13,7 @@
 
 seed=('1' '2' '3')
 
-env=('ant_big_maze' 'ant_ball' 'humanoid_standup')
+env=('ant_big_maze' 'ant_ball' 'ant_hardest_maze')
 
 s=${seed[$(((SLURM_ARRAY_TASK_ID-1) % 3))]}
 echo ${s}
@@ -29,4 +29,4 @@ conda activate exp-env
 
 cd /home/rg9360/exploration
 
-python train_crl_latent_actor_game.py --total_env_steps 300000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint
+python train_crlg_latent_actor_explore_logsumexp.py --total_env_steps 300000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint
