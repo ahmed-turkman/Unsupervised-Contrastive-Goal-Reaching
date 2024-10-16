@@ -245,7 +245,7 @@ if __name__ == "__main__":
         env = Ant(
             backend="spring",
             exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=True,
+            terminate_when_unhealthy=False,
         )
 
         args.obs_dim = 29
@@ -257,7 +257,7 @@ if __name__ == "__main__":
         env = AntMaze(
             backend="spring",
             exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=True,
+            terminate_when_unhealthy=False,
             maze_layout_name=args.env_id[4:]
         )
 
@@ -280,7 +280,7 @@ if __name__ == "__main__":
     elif args.env_id == "ant_ball":
         from envs.ant_ball import AntBall
 
-        env = AntBall(backend="spring")
+        env = AntBall(backend="spring", terminate_when_unhealthy=False)
 
         args.obs_dim = 31
         args.goal_start_idx = -4
