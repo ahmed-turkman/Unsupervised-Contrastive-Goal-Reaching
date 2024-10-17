@@ -102,6 +102,7 @@ class SAG_encoder(nn.Module):
         x = normalize(x)
         x = nn.swish(x)
         x = nn.Dense(self.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        x = normalize(x)
         return x
     
 class G_encoder(nn.Module):
@@ -131,6 +132,7 @@ class G_encoder(nn.Module):
         x = normalize(x)
         x = nn.swish(x)
         x = nn.Dense(self.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
+        x = normalize(x)
         return x
 
 class Actor(nn.Module):
