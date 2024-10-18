@@ -688,3 +688,23 @@ if __name__ == "__main__":
         params = (training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
         path = f"{save_path}/final.pkl"
         save_params(path, params)
+
+    start_time = time.time()
+
+    global_episode_id = 0
+
+    obs, _ = env.reset()
+
+    print(env.action_space)
+    exit()
+
+    for global_step in range(args.total_timesteps):
+        # ALGO LOGIC: put action logic here
+        if global_step < args.learning_starts:
+            action = env.action_space.sample()
+        else:
+            action = actor.apply(actor_state.params, obs.reshape(1,-1))[0]
+            action = (jax.device_get(action) + np.random.normal(0, action_scale * args.exploration_noise, size=env.action_space.shape)).clip(env.action_space.low, env.action_space.high)
+            
+        # TRY NOT TO MODIFY: execute the game and log data.
+        next_obs, reward, termination, truncation, info = env.step(action)
