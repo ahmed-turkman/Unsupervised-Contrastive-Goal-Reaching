@@ -164,7 +164,8 @@ class Actor(nn.Module):
         x = nn.swish(x)
         x = nn.Dense(1024, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         x = normalize(x)
-
+        x = nn.swish(x)
+        
         mean = nn.Dense(self.action_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         log_std = nn.Dense(self.action_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
         
