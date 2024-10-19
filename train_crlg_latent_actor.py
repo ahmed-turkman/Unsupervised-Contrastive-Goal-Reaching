@@ -316,6 +316,15 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 1
 
+    elif args.env_id == "pusher":
+        from envs.pusher import Pusher
+
+        env=Pusher(backend="generalized", kind="hard")
+        
+        args.obs_dim = 20
+        args.goal_start_idx = 10
+        args.goal_end_idx = 13
+    
     else:
         raise NotImplementedError
     
