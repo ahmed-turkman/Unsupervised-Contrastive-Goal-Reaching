@@ -77,9 +77,6 @@ class Pusher(PipelineEnv):
       'reward_dist': zero, 
       'reward_ctrl': zero, 
       'reward_near': zero,
-      'distance_from_origin': zero,
-      'dist':zero,
-      'success_easy': zero,
       'success': zero,
     }
 
@@ -118,8 +115,7 @@ class Pusher(PipelineEnv):
         reward_near=reward_near,
         reward_dist=reward_dist,
         reward_ctrl=reward_ctrl,
-        success_easy=jnp.array(obj_to_goal_dist < 0.1, dtype=float),
-        success=jnp.array(obj_to_goal_dist < 0.05, dtype=float)
+        success=jnp.array(obj_to_goal_dist < 0.1, dtype=float)
     )
     state.info.update(info)
     return state.replace(pipeline_state=pipeline_state, obs=obs, reward=reward)
