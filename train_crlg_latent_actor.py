@@ -211,7 +211,7 @@ if __name__ == "__main__":
     if args.track:
 
         if args.wandb_group ==  '.':
-            args.wandb_group = None
+            args.wandb_group = 'normal'
             
         wandb.init(
             project=args.wandb_project_name,
