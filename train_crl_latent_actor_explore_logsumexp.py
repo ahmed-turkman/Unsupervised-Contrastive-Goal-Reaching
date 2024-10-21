@@ -471,6 +471,37 @@ if __name__ == "__main__":
         buffer_state = replay_buffer.insert(buffer_state, data)
         return training_state, env_state, buffer_state
 
+        # stochastic version of the above uncommented code.
+        # @jax.jit
+        # def get_worst_best_goal(rs, rg, key):
+        #     actor_params, sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(training_state.actor_state.params), jax.lax.stop_gradient(training_state.critic_state.params["sa_encoder"]), jax.lax.stop_gradient(training_state.critic_state.params["g_encoder"])
+            
+        #     random_g_repr = g_encoder.apply(g_encoder_params, rg) 
+        #     action_means, action_log_stds = actor_state.apply_fn(actor_params, rs, random_g_repr)
+        #     action_stds = jnp.exp(action_log_stds)
+        #     ra = nn.tanh( action_means + action_stds * jax.random.normal(key, shape=action_means.shape, dtype=action_means.dtype) )
+
+        #     random_sa_repr = sa_encoder.apply(sa_encoder_params, rs, ra)
+                       
+        #     logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
+        #     return random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
+        
+        # random_g_key, action_key, key = jax.random.split(key, 3)
+        # batch_action_keys = jax.random.split(action_key, args.num_envs)
+        
+        # # sampling random state, actions 
+        # random_states = transitions.extras['state'].reshape(args.num_envs, args.num_envs, -1)
+        
+        # permutation = jax.random.permutation(random_g_key, len(transitions.extras['goal']))
+        # random_goals = transitions.extras['goal'][permutation].reshape(args.num_envs, args.num_envs, -1)
+
+        # explore_goal_reps = jax.vmap(get_worst_best_goal, in_axes=0)(random_states, random_goals, batch_action_keys)
+
+        # (training_state, env_state, _), data = jax.lax.scan(f, (training_state, env_state, key), (), length=args.unroll_length)
+
+        # buffer_state = replay_buffer.insert(buffer_state, data)
+        # return training_state, env_state, buffer_state
+
     def prefill_replay_buffer(training_state, env_state, buffer_state, key):
         @jax.jit
         def f(carry, unused):
