@@ -321,7 +321,7 @@ if __name__ == "__main__":
     elif "maze" in args.env_id and "humanoid" in args.env_id:
         from envs.humanoid_maze import HumanoidMaze
         
-        env=HumanoidMaze(backend="spring",  maze_layout_name=env_name[9:])
+        env=HumanoidMaze(backend="spring",  maze_layout_name=args.env_id[9:])
         
         args.obs_dim = 268
         args.goal_start_idx = 0
