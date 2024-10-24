@@ -93,8 +93,6 @@ class Pusher2(PipelineEnv):
 
     qpos = qpos.at[-8:].set(jnp.concatenate([cylinder_pos1, goal_pos1, cylinder_pos2, goal_pos2]))
 
-    print(qpos)
-
     qvel = jax.random.uniform(
         rng6, (self.sys.qd_size(),), minval=-0.005, maxval=0.005
     )
