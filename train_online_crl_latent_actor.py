@@ -196,11 +196,11 @@ def save_params(path: str, params: Any):
 if __name__ == "__main__":
 
     args = tyro.cli(Args)
-    args.num_iterations = 1 + args.total_env_steps // ( args.episode_length * args.num_envs)
+    args.num_iterations = 1 + args.total_env_steps // ( (args.episode_length - 1) * args.num_envs)
     args.num_train_steps_per_iteration = ( (args.episode_length - 1) * args.num_envs) // (args.batch_size)
     args.update_to_data = ((args.episode_length - 1) * args.num_envs ) // args.num_train_steps_per_iteration
     
-    eval_every_iters = np.ceil( (args.num_train_steps_per_iteration / args.num_evals) )
+    eval_every_iters = np.ceil( (args.num_iterations / args.num_evals) )
 
     run_name = f"{args.env_id}__{args.exp_name}__{args.seed}__{int(time.time())}"
 
@@ -319,6 +319,7 @@ if __name__ == "__main__":
     action_size = env.action_size
     env_keys = jax.random.split(env_key, args.num_envs)
     env_state = jax.jit(env.reset)(env_keys)
+    env.reset = jax.jit(env.reset)
     env.step = jax.jit(env.step)
 
     # Network setup
@@ -412,11 +413,9 @@ if __name__ == "__main__":
             return (training_state, env_state, next_key), transition
 
         (training_state, env_state, _), data = jax.lax.scan(f, (training_state, env_state, key), (), length=args.episode_length)
-        
         training_state = training_state.replace(
             env_steps=training_state.env_steps + args.num_envs * args.episode_length,
         )
-
         return training_state, env_state, data
     
     @jax.jit
@@ -610,6 +609,8 @@ if __name__ == "__main__":
             "training/envsteps": training_state.env_steps.item(),
             **{f"training/{name}": value for name, value in metrics.items()},
         }
+
+        print(metrics)
 
         if iteration % eval_every_iters == 0:
             metrics = evaluator.run_evaluation(training_state, metrics)
