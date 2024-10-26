@@ -1,15 +1,23 @@
-from brax import actuator
-from brax import base
-from brax.envs.base import PipelineEnv, State
-from brax.io import mjcf
-import jax
-from jax import numpy as jp
-import mujoco
 import os
+import jax
+import mujoco
 import xml.etree.ElementTree as ET
+
+from brax import base
+from brax import math
+from flax import struct
+from brax.io import mjcf
+from brax import actuator
+from jax import numpy as jnp
+from typing import Tuple, Dict
+from brax.envs.base import PipelineEnv, State
 
 # This is based on original Humanoid environment from Brax
 # https://github.com/google/brax/blob/main/brax/envs/humanoid.py
+
+@struct.dataclass
+class EvalGoals:
+	eval_goals: Dict[str, jax.Array]
 
 # This is chosen to be very close to the z coordinate of the humanoid torso, when it is standing straight
 TARGET_Z_COORD = 1.25
@@ -24,11 +32,17 @@ U_MAZE = [[1, 1, 1, 1, 1],
           [1, G, G, G, 1],
           [1, 1, 1, 1, 1]]
 
-U_MAZE_EVAL = [[1, 1, 1, 1, 1],
-               [1, R, 0, 0, 1],
-               [1, 1, 1, 0, 1],
-               [1, G, G, G, 1],
-               [1, 1, 1, 1, 1]]
+U_MAZE_EASY_EVAL = [[1, 1, 1, 1, 1],
+                    [1, R, G, G, 1],
+                    [1, 1, 1, G, 1],
+                    [1, G, G, G, 1],
+                    [1, 1, 1, 1, 1]]
+
+U_MAZE_HARD_EVAL = [[1, 1, 1, 1, 1],
+                    [1, R, 0, 0, 1],
+                    [1, 1, 1, 0, 1],
+                    [1, G, 0, 0, 1],
+                    [1, 1, 1, 1, 1]]
 
 BIG_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1],
             [1, R, G, 1, 1, G, G, 1],
@@ -39,14 +53,23 @@ BIG_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1],
             [1, G, G, G, 1, G, G, 1],
             [1, 1, 1, 1, 1, 1, 1, 1]]
 
-BIG_MAZE_EVAL = [[1, 1, 1, 1, 1, 1, 1, 1],
-                 [1, R, 0, 1, 1, G, G, 1],
-                 [1, 0, 0, 1, 0, G, G, 1],
-                 [1, 1, 0, 0, 0, 1, 1, 1],
-                 [1, 0, 0, 1, 0, 0, 0, 1],
-                 [1, 0, 1, G, 0, 1, G, 1],
-                 [1, 0, G, G, 1, G, G, 1],
-                 [1, 1, 1, 1, 1, 1, 1, 1]]
+BIG_MAZE_EASY_EVAL = [[1, 1, 1, 1, 1, 1, 1, 1],
+                    [1, R, G, 1, 1, G, G, 1],
+                    [1, G, G, 1, G, G, G, 1],
+                    [1, 1, G, G, G, 1, 1, 1],
+                    [1, G, G, 1, G, G, G, 1],
+                    [1, G, 1, G, G, 1, G, 1],
+                    [1, G, G, G, 1, G, G, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1]]
+
+BIG_MAZE_HARD_EVAL = [[1, 1, 1, 1, 1, 1, 1, 1],
+                    [1, R, 0, 1, 1, G, G, 1],
+                    [1, 0, 0, 1, 0, 0, G, 1],
+                    [1, 1, 0, 0, 0, 1, 1, 1],
+                    [1, 0, 0, 1, 0, 0, 0, 1],
+                    [1, 0, 1, 0, 0, 1, 0, 1],
+                    [1, 0, 0, G, 1, G, G, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1]]
 
 HARDEST_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
                 [1, R, G, G, G, 1, G, G, G, G, G, 1],
@@ -58,8 +81,27 @@ HARDEST_MAZE = [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
                 [1, G, G, 1, G, G, G, 1, G, G, G, 1],
                 [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
 
-MAZE_HEIGHT = 0.5
+HARDEST_MAZE_EASY_EVAL =   [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                            [1, R, G, G, G, 1, G, G, G, G, G, 1],
+                            [1, G, 1, 1, G, 1, G, 1, G, 1, G, 1],
+                            [1, G, G, G, G, G, G, 1, G, G, G, 1],
+                            [1, G, 1, 1, 1, 1, G, 1, 1, 1, G, 1],
+                            [1, G, G, 1, G, 1, G, G, G, G, G, 1],
+                            [1, 1, G, 1, G, 1, G, 1, G, 1, 1, 1],
+                            [1, G, G, 1, G, G, G, 1, G, G, G, 1],
+                            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
 
+HARDEST_MAZE_HARD_EVAL =     [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                                [1, R, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+                                [1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+                                [1, 0, 0, 0, 0, 0, 0, 1, G, 0, 0, 1],
+                                [1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1],
+                                [1, 0, 0, 1, G, 1, 0, 0, 0, 0, 0, 1],
+                                [1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1],
+                                [1, 0, 0, 1, 0, 0, 0, 1, 0, 0, G, 1],
+                                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
+
+MAZE_HEIGHT = 0.5
 
 def find_starts(structure, size_scaling):
     starts = []
@@ -68,7 +110,7 @@ def find_starts(structure, size_scaling):
             if structure[i][j] == RESET:
                 starts.append([i * size_scaling, j * size_scaling])
 
-    return jp.array(starts)
+    return jnp.array(starts)
             
 def find_goals(structure, size_scaling):
     goals = []
@@ -77,20 +119,28 @@ def find_goals(structure, size_scaling):
             if structure[i][j] == GOAL:
                 goals.append([i * size_scaling, j * size_scaling])
 
-    return jp.array(goals)
+    return jnp.array(goals)
 
 # Create a xml with maze and a list of possible goal positions
 def make_maze(maze_layout_name, maze_size_scaling):
     if maze_layout_name == "u_maze":
         maze_layout = U_MAZE
-    elif maze_layout_name == "u_maze_eval":
-        maze_layout = U_MAZE_EVAL
+        maze_eval_layouts = {'easy': U_MAZE_EASY_EVAL, 'hard': U_MAZE_HARD_EVAL}
+    elif maze_layout_name == "u_maze_sg":
+        maze_layout = U_MAZE_HARD_EVAL
+        maze_eval_layouts = {'easy': U_MAZE_EASY_EVAL, 'hard': U_MAZE_HARD_EVAL}
     elif maze_layout_name == "big_maze":
         maze_layout = BIG_MAZE
-    elif maze_layout_name == "big_maze_eval":
-        maze_layout = BIG_MAZE_EVAL
+        maze_eval_layouts = {'easy': BIG_MAZE_EASY_EVAL, 'hard': BIG_MAZE_HARD_EVAL}
+    elif maze_layout_name == "big_maze_sg":
+        maze_layout = BIG_MAZE_HARD_EVAL
+        maze_eval_layouts = {'easy': BIG_MAZE_EASY_EVAL, 'hard': BIG_MAZE_HARD_EVAL}
     elif maze_layout_name == "hardest_maze":
         maze_layout = HARDEST_MAZE
+        maze_eval_layouts = {'easy': HARDEST_MAZE_EASY_EVAL, 'hard': HARDEST_MAZE_HARD_EVAL}
+    elif maze_layout_name == "hardest_maze_sg":
+        maze_layout = HARDEST_MAZE_HARD_EVAL
+        maze_eval_layouts = {'easy': HARDEST_MAZE_EASY_EVAL, 'hard': HARDEST_MAZE_HARD_EVAL}
     else:
         raise ValueError(f"Unknown maze layout: {maze_layout_name}")
     
@@ -98,6 +148,12 @@ def make_maze(maze_layout_name, maze_size_scaling):
 
     possible_starts = find_starts(maze_layout, maze_size_scaling)
     possible_goals = find_goals(maze_layout, maze_size_scaling)
+
+    eval_possible_goals = {}
+    for key, value in maze_eval_layouts.items():
+        eval_possible_goals[key] = find_goals(value, maze_size_scaling)
+
+    eval_possible_goals = EvalGoals(eval_goals=eval_possible_goals)
 
     tree = ET.parse(xml_path)
     worldbody = tree.find(".//worldbody")
@@ -121,11 +177,19 @@ def make_maze(maze_layout_name, maze_size_scaling):
                     conaffinity="1",
                     rgba="0.7 0.5 0.3 1.0",
                 )
+    
+    length = (len(maze_layout) - 1) * maze_size_scaling
+    width = (len(maze_layout[0]) - 1) * maze_size_scaling
 
     tree = tree.getroot()
     xml_string = ET.tostring(tree)
     
-    return xml_string, possible_starts, possible_goals
+    return xml_string, possible_starts, possible_goals, eval_possible_goals, (int(length), int(width))
+
+def random_target_fn(possible_goals, rng: jax.Array) -> Tuple[jax.Array, jax.Array]:
+    """Returns a random target location chosen from possibilities specified in the maze layout."""
+    idx = jax.random.randint(rng, (1,), 0, len(possible_goals))
+    return rng, jnp.array(possible_goals[idx])[0]
 
 class HumanoidMaze(PipelineEnv):
     def __init__(
@@ -142,10 +206,12 @@ class HumanoidMaze(PipelineEnv):
         maze_size_scaling=1.0, # Was 4.0 for ant -- just trying to make it tractable
         **kwargs,
     ):
-        xml_string, possible_starts, possible_goals = make_maze(maze_layout_name, maze_size_scaling)
+        
+        xml_string, possible_starts, possible_goals, eval_possible_goals, (self.x_len, self.y_len) = make_maze(maze_layout_name, maze_size_scaling)
         sys = mjcf.loads(xml_string)
         self.possible_starts = possible_starts
         self.possible_goals = possible_goals
+        self.eval_possible_goals = eval_possible_goals
 
         n_frames = 5
 
@@ -153,7 +219,7 @@ class HumanoidMaze(PipelineEnv):
             # sys = sys.tree_replace({"opt.timestep": 0.0015})
             sys = sys.replace(dt=0.0015)
             n_frames = 10
-            gear = jp.array([
+            gear = jnp.array([
               350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0,
               350.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0])  # pyformat: disable
             sys = sys.replace(actuator=sys.actuator.replace(gear=gear))
@@ -181,9 +247,47 @@ class HumanoidMaze(PipelineEnv):
         )
         self._target_ind = self.sys.link_names.index('target')
 
-        self.state_dim = 268
-        self.goal_indices = jp.array([0, 1, 2])
+    def reset_with_specific_target_settings(self, rng, possible_goals):
+        """Resets the environment to an initial state."""
+        rng, rng1, rng2, rng3 = jax.random.split(rng, 4)
 
+        low, hi = -self._reset_noise_scale, self._reset_noise_scale
+        qpos = self.sys.init_q + jax.random.uniform(rng1, [self.sys.q_size()], minval=low, maxval=hi)
+        qvel = jax.random.uniform(rng2, [self.sys.qd_size()], minval=low, maxval=hi)
+    
+        # Set the start and target qpos and qvel
+        start = self._random_start(rng3)
+        qpos = qpos.at[:2].set(start)
+        
+        _, target = random_target_fn(possible_goals, rng)
+        qpos = qpos.at[-2:].set(target)
+        qvel = qvel.at[-2:].set(0)
+
+        pipeline_state = self.pipeline_init(qpos, qvel)
+        obs = self._get_obs(pipeline_state, jnp.zeros(self.sys.act_size()))
+        
+        reward, done, zero = jnp.zeros(3)
+        metrics = {
+            'forward_reward': zero,
+            'reward_linvel': zero,
+            'reward_quadctrl': zero,
+            'reward_alive': zero,
+            'x_position': zero,
+            'y_position': zero,
+            'distance_from_origin': zero,
+            'dist': zero,
+            'x_velocity': zero,
+            'y_velocity': zero,
+            "success": zero,
+            "success_easy": zero,
+        }
+    
+        info = {"seed": 0}
+        state = State(pipeline_state, obs, reward, done, metrics)
+        state.info.update(info)
+
+        return state
+    
     def reset(self, rng: jax.Array) -> State:
         """Resets the environment to an initial state."""
         rng, rng1, rng2, rng3 = jax.random.split(rng, 4)
@@ -196,14 +300,14 @@ class HumanoidMaze(PipelineEnv):
         start = self._random_start(rng3)
         qpos = qpos.at[:2].set(start)
         
-        target = self._random_target(rng)
+        _, target = random_target_fn(self.possible_goals, rng)
         qpos = qpos.at[-2:].set(target)
-        qvel = qvel.at[-2:].set(0)       
+        qvel = qvel.at[-2:].set(0)
 
         pipeline_state = self.pipeline_init(qpos, qvel)
-        obs = self._get_obs(pipeline_state, jp.zeros(self.sys.act_size()))
+        obs = self._get_obs(pipeline_state, jnp.zeros(self.sys.act_size()))
         
-        reward, done, zero = jp.zeros(3)
+        reward, done, zero = jnp.zeros(3)
         metrics = {
             'forward_reward': zero,
             'reward_linvel': zero,
@@ -229,7 +333,7 @@ class HumanoidMaze(PipelineEnv):
         """Runs one timestep of the environment's dynamics."""
 
         if "steps" in state.info.keys():
-            seed = state.info["seed"] + jp.where(state.info["steps"], 0, 1)
+            seed = state.info["seed"] + jnp.where(state.info["steps"], 0, 1)
         else:
             seed = state.info["seed"]
         info = {"seed": seed}
@@ -248,22 +352,22 @@ class HumanoidMaze(PipelineEnv):
         forward_reward = self._forward_reward_weight * velocity[0]
 
         min_z, max_z = self._healthy_z_range
-        is_healthy = jp.where(pipeline_state.x.pos[0, 2] < min_z, 0.0, 1.0)
-        is_healthy = jp.where(pipeline_state.x.pos[0, 2] > max_z, 0.0, is_healthy)
+        is_healthy = jnp.where(pipeline_state.x.pos[0, 2] < min_z, 0.0, 1.0)
+        is_healthy = jnp.where(pipeline_state.x.pos[0, 2] > max_z, 0.0, is_healthy)
         if self._terminate_when_unhealthy:
             healthy_reward = self._healthy_reward
         else:
             healthy_reward = self._healthy_reward * is_healthy
 
-        ctrl_cost = self._ctrl_cost_weight * jp.sum(jp.square(action))
+        ctrl_cost = self._ctrl_cost_weight * jnp.sum(jnp.square(action))
 
         obs = self._get_obs(pipeline_state, action)
-        distance_to_target = jp.linalg.norm(obs[:3] - obs[-3:])
+        distance_to_target = jnp.linalg.norm(obs[:3] - obs[-3:])
 
         done = 1.0 - is_healthy if self._terminate_when_unhealthy else 0.0
         reward = -distance_to_target + healthy_reward - ctrl_cost
-        success = jp.array(distance_to_target < 0.5, dtype=float)
-        success_easy = jp.array(distance_to_target < 2., dtype=float)
+        success = jnp.array(distance_to_target < 0.5, dtype=float)
+        success_easy = jnp.array(distance_to_target < 2., dtype=float)
         state.metrics.update(
             forward_reward=forward_reward,
             reward_linvel=forward_reward,
@@ -271,7 +375,7 @@ class HumanoidMaze(PipelineEnv):
             reward_alive=healthy_reward,
             x_position=com_after[0],
             y_position=com_after[1],
-            distance_from_origin=jp.linalg.norm(com_after),
+            distance_from_origin=jnp.linalg.norm(com_after),
             dist=distance_to_target,
             x_velocity=velocity[0],
             y_velocity=velocity[1],
@@ -295,7 +399,7 @@ class HumanoidMaze(PipelineEnv):
 
         com, inertia, mass_sum, x_i = self._com(pipeline_state)
         cinr = x_i.replace(pos=x_i.pos - com).vmap().do(inertia)
-        com_inertia = jp.hstack(
+        com_inertia = jnp.hstack(
             [cinr.i.reshape((cinr.i.shape[0], -1)), inertia.mass[:, None]]
         )
 
@@ -306,7 +410,7 @@ class HumanoidMaze(PipelineEnv):
         )
         com_vel = inertia.mass[:, None] * xd_i.vel / mass_sum
         com_ang = xd_i.ang
-        com_velocity = jp.hstack([com_vel, com_ang])
+        com_velocity = jnp.hstack([com_vel, com_ang])
 
         qfrc_actuator = actuator.to_tau(
             self.sys, action, pipeline_state.q, pipeline_state.qd)
@@ -314,38 +418,33 @@ class HumanoidMaze(PipelineEnv):
 
         target_pos = pipeline_state.x.pos[-1][:2]
         # external_contact_forces are excluded
-        return jp.concatenate([
+        return jnp.concatenate([
             position,
             velocity,
             com_inertia.ravel(),
             com_velocity.ravel(),
             qfrc_actuator,
             target_pos,
-            jp.array([TARGET_Z_COORD]), # Height of the target is fixed
+            jnp.array([TARGET_Z_COORD]), # Height of the target is fixed
         ])
 
     def _com(self, pipeline_state: base.State) -> jax.Array:
         inertia = self.sys.link.inertia
         if self.backend in ['spring', 'positional']:
             inertia = inertia.replace(
-                i=jax.vmap(jp.diag)(
-                    jax.vmap(jp.diagonal)(inertia.i)
+                i=jax.vmap(jnp.diag)(
+                    jax.vmap(jnp.diagonal)(inertia.i)
                     ** (1 - self.sys.spring_inertia_scale)
                 ),
                 mass=inertia.mass ** (1 - self.sys.spring_mass_scale),
             )
-        mass_sum = jp.sum(inertia.mass)
+        mass_sum = jnp.sum(inertia.mass)
         x_i = pipeline_state.x.vmap().do(inertia.transform)
         com = (
-            jp.sum(jax.vmap(jp.multiply)(inertia.mass, x_i.pos), axis=0) / mass_sum
+            jnp.sum(jax.vmap(jnp.multiply)(inertia.mass, x_i.pos), axis=0) / mass_sum
         )
         return com, inertia, mass_sum, x_i  # pytype: disable=bad-return-type  # jax-ndarray
     
-    def _random_target(self, rng: jax.Array) -> jax.Array:
-        """Returns a random target location chosen from possibilities specified in the maze layout."""
-        idx = jax.random.randint(rng, (1,), 0, len(self.possible_goals))
-        return jp.array(self.possible_goals[idx])[0]
-
     def _random_start(self, rng: jax.Array) -> jax.Array:
         idx = jax.random.randint(rng, (1,), 0, len(self.possible_starts))
-        return jp.array(self.possible_starts[idx])[0]
+        return jnp.array(self.possible_starts[idx])[0]
