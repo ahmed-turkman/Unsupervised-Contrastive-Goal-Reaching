@@ -239,7 +239,7 @@ if __name__ == "__main__":
     key = jax.random.PRNGKey(args.seed)
     key, buffer_key, env_key, eval_env_key, actor_key, sa_key, g_key = jax.random.split(key, 7)
     
-    # Environment setup    
+    # Environment setup
     if args.env_id == "ant":
         from envs.ant import Ant
         env = Ant(
@@ -313,6 +313,15 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 3
 
+    elif args.env_id == "humanoid_easy":
+        from envs.humanoid_easy import HumanoidEasy
+
+        env=HumanoidEasy(backend="spring", terminate_when_unhealthy=False)
+
+        args.obs_dim = 268
+        args.goal_start_idx = 2
+        args.goal_end_idx = 3
+
     elif args.env_id == "pusher":
         from envs.pusher import Pusher
 
@@ -330,6 +339,39 @@ if __name__ == "__main__":
         args.obs_dim = 23
         args.goal_start_idx = 10
         args.goal_end_idx = 16
+    
+    elif args.env_id == "arm_reach":
+        from envs.manipulation.arm_reach import ArmReach
+
+        env=ArmReach(backend="mjx")
+
+        args.obs_dim = 13
+        args.goal_start_idx = 7
+        args.goal_end_idx = 10
+
+        args.episode_length == 50
+    
+    elif args.env_id == "arm_push_hard":
+        from envs.manipulation.arm_push_hard import ArmPushHard
+
+        env=ArmPushHard(backend="mjx")
+
+        args.obs_dim = 17
+        args.goal_start_idx = 0
+        args.goal_end_idx = 3
+        
+        args.episode_length == 80
+
+    elif args.env_id == "arm_binpick_hard":
+        from envs.manipulation.arm_binpick_hard import ArmBinpickHard
+
+        env=ArmBinpickHard(backend="mjx")
+
+        args.obs_dim = 17
+        args.goal_start_idx = 0
+        args.goal_end_idx = 3
+        
+        args.episode_length == 80
         
     else:
         raise NotImplementedError
@@ -412,7 +454,7 @@ if __name__ == "__main__":
                 dummy_data_sample=dummy_transition,
                 sample_batch_size=args.batch_size,
                 num_envs=args.num_envs,
-                sequence_length=args.episode_length,
+                sequence_length=args.num_envs+1,
             )
         )
     buffer_state = jax.jit(replay_buffer.init)(buffer_key)

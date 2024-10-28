@@ -102,7 +102,6 @@ class SA_encoder(nn.Module):
         x = normalize(x)
         x = nn.swish(x)
         x = nn.Dense(self.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
-        x = normalize(x)
         return x
     
 class G_encoder(nn.Module):
@@ -132,7 +131,6 @@ class G_encoder(nn.Module):
         x = normalize(x)
         x = nn.swish(x)
         x = nn.Dense(self.rep_size, kernel_init=lecun_unfirom, bias_init=bias_init)(x)
-        x = normalize(x)
         return x
 
 class Actor(nn.Module):
@@ -306,6 +304,15 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 3
     
+    elif args.env_id == "humanoid_easy":
+        from envs.humanoid_easy import HumanoidEasy
+
+        env=HumanoidEasy(backend="spring", terminate_when_unhealthy=False)
+
+        args.obs_dim = 268
+        args.goal_start_idx = 2
+        args.goal_end_idx = 3
+
     elif "maze" in args.env_id and "humanoid" in args.env_id:
         from envs.humanoid_maze import HumanoidMaze
         
@@ -332,7 +339,40 @@ if __name__ == "__main__":
         args.obs_dim = 23
         args.goal_start_idx = 10
         args.goal_end_idx = 16
+    
+    elif args.env_id == "arm_reach":
+        from envs.manipulation.arm_reach import ArmReach
+
+        env=ArmReach(backend="mjx")
+
+        args.obs_dim = 13
+        args.goal_start_idx = 7
+        args.goal_end_idx = 10
         
+        args.episode_length == 50
+    
+    elif args.env_id == "arm_push_hard":
+        from envs.manipulation.arm_push_hard import ArmPushHard
+
+        env=ArmPushHard(backend="mjx")
+
+        args.obs_dim = 17
+        args.goal_start_idx = 0
+        args.goal_end_idx = 3
+        
+        args.episode_length == 80
+    
+    elif args.env_id == "arm_binpick_hard":
+        from envs.manipulation.arm_binpick_hard import ArmBinpickHard
+
+        env=ArmBinpickHard(backend="mjx")
+
+        args.obs_dim = 17
+        args.goal_start_idx = 0
+        args.goal_end_idx = 3
+        
+        args.episode_length == 80
+
     else:
         raise NotImplementedError
 
