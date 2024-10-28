@@ -291,7 +291,7 @@ if __name__ == "__main__":
     elif args.env_id == "humanoid":
         from envs.humanoid import Humanoid
 
-        env=Humanoid(backend="generalized", terminate_when_unhealthy=False)
+        env=Humanoid(backend="spring", terminate_when_unhealthy=False)
 
         args.obs_dim = 268
         args.goal_start_idx = 0
@@ -300,7 +300,7 @@ if __name__ == "__main__":
     elif args.env_id == "humanoid_standup":
         from envs.humanoid_standup import HumanoidStandup
 
-        env=HumanoidStandup(backend="generalized")
+        env=HumanoidStandup(backend="spring")
 
         args.obs_dim = 244
         args.goal_start_idx = 0
