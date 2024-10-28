@@ -34,6 +34,7 @@ class Humanoid(PipelineEnv):
 
     if backend in ['spring', 'positional']:
       sys = sys.tree_replace({'opt.timestep': 0.0015})
+      # sys = sys.replace(dt=0.0015)
       n_frames = 10
       gear = jnp.array([
           350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0,
