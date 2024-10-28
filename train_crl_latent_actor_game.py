@@ -288,15 +288,6 @@ if __name__ == "__main__":
         args.goal_start_idx = -4
         args.goal_end_idx = -2
 
-    elif args.env_id == "humanoid":
-        from envs.humanoid import Humanoid
-
-        env=Humanoid(backend="spring", terminate_when_unhealthy=False)
-
-        args.obs_dim = 268
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-
     elif args.env_id == "humanoid_standup":
         from envs.humanoid_standup import HumanoidStandup
 
@@ -306,10 +297,19 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 1
     
+    elif args.env_id == "humanoid":
+        from envs.humanoid import Humanoid
+
+        env=Humanoid(backend="spring", terminate_when_unhealthy=False)
+
+        args.obs_dim = 268
+        args.goal_start_idx = 0
+        args.goal_end_idx = 3
+
     elif "maze" in args.env_id and "humanoid" in args.env_id:
         from envs.humanoid_maze import HumanoidMaze
         
-        env=HumanoidMaze(backend="spring",  maze_layout_name=args.env_id[9:])
+        env=HumanoidMaze(backend="spring",  maze_layout_name=args.env_id[9:], terminate_when_unhealthy=False)
         
         args.obs_dim = 268
         args.goal_start_idx = 0
