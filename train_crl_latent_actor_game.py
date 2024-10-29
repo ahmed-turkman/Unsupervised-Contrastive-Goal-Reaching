@@ -310,7 +310,7 @@ if __name__ == "__main__":
         env=HumanoidEasy(backend="spring", terminate_when_unhealthy=False)
 
         args.obs_dim = 268
-        args.goal_start_idx = 2
+        args.goal_start_idx = 0
         args.goal_end_idx = 3
 
     elif "maze" in args.env_id and "humanoid" in args.env_id:

@@ -85,7 +85,7 @@ class CrlEvaluator():
 							f"eval/{key_eval_metrics}/episode_{name}{suffix}": (
 								fn(eval_metrics.episode_metrics[name]) if aggregate_episodes else eval_metrics.episode_metrics[name]
 							)
-							for name in ['reward', 'success', 'success_easy', 'dist', 'distance_from_origin'] if name in eval_metrics.episode_metrics.keys()
+							for name in ['reward', 'success', 'success_easy', 'success_hard', 'success_stand', 'dist', 'distance_from_origin'] if name in eval_metrics.episode_metrics.keys()
 						}
 					)
 
@@ -115,7 +115,7 @@ class CrlEvaluator():
 					f"eval/episode_{name}{suffix}": (
 						fn(eval_metrics.episode_metrics[name]) if aggregate_episodes else eval_metrics.episode_metrics[name]
 					)
-					for name in ['reward', 'success', 'success_easy', 'success_hard', 'dist', 'distance_from_origin'] if name in eval_metrics.episode_metrics.keys()
+					for name in ['reward', 'success', 'success_easy', 'success_hard', 'success_stand', 'dist', 'distance_from_origin'] if name in eval_metrics.episode_metrics.keys()
 					}
 				)
 
