@@ -280,6 +280,7 @@ class HumanoidMaze(PipelineEnv):
             'y_velocity': zero,
             "success": zero,
             "success_easy": zero,
+            "success_stand": zero,
         }
     
         info = {"seed": 0}
@@ -321,6 +322,7 @@ class HumanoidMaze(PipelineEnv):
             'y_velocity': zero,
             "success": zero,
             "success_easy": zero,
+            "success_stand": zero,
         }
     
         info = {"seed": 0}
@@ -368,6 +370,8 @@ class HumanoidMaze(PipelineEnv):
         reward = -distance_to_target + healthy_reward - ctrl_cost
         success = jnp.array(distance_to_target < 0.5, dtype=float)
         success_easy = jnp.array(distance_to_target < 2., dtype=float)
+        success_stand = jnp.array(jnp.linalg.norm(obs[0 if self._exclude_current_positions_from_observation else 2] - obs[-1]) < 0.2, dtype=float)
+
         state.metrics.update(
             forward_reward=forward_reward,
             reward_linvel=forward_reward,
@@ -381,6 +385,7 @@ class HumanoidMaze(PipelineEnv):
             y_velocity=velocity[1],
             success=success,
             success_easy=success_easy,
+            success_stand=success_stand,
         )
         state.info.update(info)
         return state.replace(

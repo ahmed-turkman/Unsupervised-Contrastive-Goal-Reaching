@@ -11,6 +11,8 @@ import os
 # https://github.com/google/brax/blob/main/brax/envs/humanoid.py
 
 
+TARGET_MASK = jnp.array( [1,1,1] )
+
 # This is chosen to be very close to the z coordinate of the humanoid torso, when it is standing straight
 TARGET_Z_COORD = 1.25
 
@@ -96,6 +98,7 @@ class HumanoidEasy(PipelineEnv):
         'y_velocity': zero,
         "success": zero,
         "success_easy": zero,
+        "success_stand": zero,
     }
     
     info = {"seed":0}
@@ -137,9 +140,13 @@ class HumanoidEasy(PipelineEnv):
     ctrl_cost = self._ctrl_cost_weight * jnp.sum(jnp.square(action))
 
     obs = self._get_obs(pipeline_state, action)
-    distance_to_target = jnp.linalg.norm(obs[0 if self._exclude_current_positions_from_observation else 2] - obs[-1])
-    success = jnp.array(distance_to_target < 0.2, dtype=float)
-    success_easy = jnp.array(distance_to_target < 0.5, dtype=float)
+    distance_to_target = jnp.linalg.norm(obs[:3] - obs[-3:])
+
+    done = 1.0 - is_healthy if self._terminate_when_unhealthy else 0.0
+    reward = -distance_to_target + healthy_reward - ctrl_cost
+    success = jnp.array(distance_to_target < 0.5, dtype=float)
+    success_easy = jnp.array(distance_to_target < 2., dtype=float)
+    success_stand = jnp.array(jnp.linalg.norm(obs[0 if self._exclude_current_positions_from_observation else 2] - obs[-1]) < 0.2, dtype=float)
 
     done = 1.0 - is_healthy if self._terminate_when_unhealthy else 0.0
     reward = -distance_to_target + healthy_reward - ctrl_cost
@@ -157,6 +164,7 @@ class HumanoidEasy(PipelineEnv):
         y_velocity=velocity[1],
         success=success,
         success_easy=success_easy,
+        success_stand=success_stand,
     )
     state.info.update(info)
     return state.replace(
@@ -193,6 +201,7 @@ class HumanoidEasy(PipelineEnv):
 
 
     target_pos = pipeline_state.x.pos[-1][:2]
+    target_pos = jnp.concatenate( [target_pos, jnp.array([TARGET_Z_COORD])] ) * TARGET_MASK
     # external_contact_forces are excluded
     return jnp.concatenate([
         position,
@@ -200,8 +209,7 @@ class HumanoidEasy(PipelineEnv):
         com_inertia.ravel(),
         com_velocity.ravel(),
         qfrc_actuator,
-        # target_pos,
-        jnp.array([TARGET_Z_COORD]), # Height of the target is fixed
+        target_pos,
     ])
 
   def _com(self, pipeline_state: base.State) -> jax.Array:
@@ -222,8 +230,17 @@ class HumanoidEasy(PipelineEnv):
     return com, inertia, mass_sum, x_i  # pytype: disable=bad-return-type  # jax-ndarray
   
   def _random_target(self, rng: jax.Array):
+    # rng, rng1, rng2 = jax.random.split(rng, 3)
+    # dist = 5
+    # ang = jnp.pi * 2.0 * jax.random.uniform(rng2)
+    # target_x = dist * jnp.cos(ang)
+    # target_y = dist * jnp.sin(ang)
+    # return rng, jnp.array([target_x, target_y])
+  
     rng, rng1, rng2 = jax.random.split(rng, 3)
-    dist = 5
+
+    # this is NOT uniform sampling from 2d torus, it favors closer targets
+    dist = jax.random.uniform(rng1, minval=1, maxval=5)
     ang = jnp.pi * 2.0 * jax.random.uniform(rng2)
     target_x = dist * jnp.cos(ang)
     target_y = dist * jnp.sin(ang)
