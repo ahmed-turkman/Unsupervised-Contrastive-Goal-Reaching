@@ -27,10 +27,11 @@ class CrlEvaluator():
 		self._key = key
 		self._eval_walltime = 0.
 		eval_env = EvalWrapper(eval_env)
-		
+		eval_env.reset = jax.jit(eval_env.reset)
+		eval_env.step = jax.jit(eval_env.step)
+
 		if hasattr(eval_env, 'eval_possible_goals'):
 			eval_env.reset_with_specific_target_settings = jax.jit(eval_env.reset_with_specific_target_settings)
-
 			self.eval_possible_goals = eval_env.eval_possible_goals
 
 			def generate_eval_unroll(training_state, key):
