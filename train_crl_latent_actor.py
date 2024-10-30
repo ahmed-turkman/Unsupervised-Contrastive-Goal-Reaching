@@ -629,11 +629,10 @@ if __name__ == "__main__":
         
         t = time.time()
 
-        # key, epoch_key = jax.random.split(key)
-        # training_state, env_state, buffer_state, metrics = training_epoch(training_state, env_state, buffer_state, epoch_key)
-        # metrics = jax.tree_util.tree_map(jnp.mean, metrics)
-        # metrics = jax.tree_util.tree_map(lambda x: x.block_until_ready(), metrics)
-        metrics = {}
+        key, epoch_key = jax.random.split(key)
+        training_state, env_state, buffer_state, metrics = training_epoch(training_state, env_state, buffer_state, epoch_key)
+        metrics = jax.tree_util.tree_map(jnp.mean, metrics)
+        metrics = jax.tree_util.tree_map(lambda x: x.block_until_ready(), metrics)
         
         epoch_training_time = time.time() - t
         training_walltime += epoch_training_time
