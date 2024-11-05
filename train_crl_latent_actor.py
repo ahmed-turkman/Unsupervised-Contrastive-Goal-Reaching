@@ -207,6 +207,8 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 1
         
+        args.episode_length = 250
+
     elif "maze" in args.env_id and "humanoid" in args.env_id:
         from envs.humanoid_maze import HumanoidMaze
         
