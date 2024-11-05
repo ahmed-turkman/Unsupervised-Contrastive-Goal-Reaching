@@ -73,7 +73,8 @@ class TrainingState:
     actor_state: TrainState
     critic_state: TrainState
     alpha_state: TrainState
-    
+    commanded_goals: jnp.ndarray
+
 class Transition(NamedTuple):
     """Container for a transition"""
     observation: jnp.ndarray
@@ -99,11 +100,6 @@ def save_params(path: str, params: Any):
 if __name__ == "__main__":
 
     args = tyro.cli(Args)
-    args.num_iterations = 1 + args.total_env_steps // ( (args.episode_length - 1) * args.num_envs)
-    args.num_train_steps_per_iteration = ( (args.episode_length - 1) * args.num_envs) // (args.batch_size)
-    args.update_to_data = ((args.episode_length - 1) * args.num_envs ) // args.num_train_steps_per_iteration
-    
-    eval_every_iters = np.ceil( (args.num_iterations / args.num_evals) )
 
     run_name = f"{args.env_id}__{args.exp_name}__{args.seed}__{int(time.time())}"
 
@@ -150,6 +146,8 @@ if __name__ == "__main__":
         args.obs_dim = 29
         args.goal_start_idx = 0
         args.goal_end_idx = 2
+
+        args.episode_length = 250
 
     elif args.env_id == "humanoid_standup":
         from envs.humanoid_standup import HumanoidStandup
@@ -229,6 +227,18 @@ if __name__ == "__main__":
     else:
         raise NotImplementedError
     
+    args.num_iterations = 1 + args.total_env_steps // ( (args.episode_length - 1) * args.num_envs)
+    args.num_train_steps_per_iteration = ( (args.episode_length - 1) * args.num_envs) // (args.batch_size)
+    args.update_to_data = ((args.episode_length - 1) * args.num_envs ) // args.num_train_steps_per_iteration
+    eval_every_iters = np.ceil( (args.num_iterations / args.num_evals) )
+    
+    print("=" * 60)
+    print("number of iterations: " + str(args.num_iterations))
+    print("number of training steps iterations: " + str(args.num_train_steps_per_iteration))
+    print("update_to_data: " + str(args.update_to_data))
+    print("eval after every: " + str(eval_every_iters) + " iterations.")
+    print("=" * 60)
+
     env = EpisodeWrapper(env, args.episode_length, action_repeat=1)
     env = VmapWrapper(env)
     env = AutoResetWrapper(env)
@@ -286,6 +296,7 @@ if __name__ == "__main__":
         actor_state=actor_state,
         critic_state=critic_state,
         alpha_state=alpha_state,
+        commanded_goals=jnp.zeros((args.num_envs, args.rep_size)),
     )
 
     def deterministic_actor_step(training_state, env, env_state, extra_fields):
@@ -306,12 +317,13 @@ if __name__ == "__main__":
                         )
 
     def actor_step(training_state, env, env_state, key, extra_fields):
-        g_encoder_params = training_state.critic_state.params["g_encoder"]
+        # g_encoder_params = training_state.critic_state.params["g_encoder"]
         
         obs = env_state.obs
         state = obs[:, :args.obs_dim]
-        goal = obs[:, args.obs_dim:]
-        g_repr = g_encoder.apply(g_encoder_params, goal)
+        # goal = obs[:, args.obs_dim:]
+        # g_repr = g_encoder.apply(g_encoder_params, goal)
+        g_repr = training_state.commanded_goals
 
         means, log_stds = actor.apply(training_state.actor_state.params, state, g_repr)
         stds = jnp.exp(log_stds)
@@ -446,18 +458,38 @@ if __name__ == "__main__":
         
         return (training_state, key,), metrics
     
+
+    @jax.jit
+    def get_worst_best_goal(carry, unused_t):
+        train_data, key = carry 
+        random_sa_key, random_g_key, key = jax.random.split(key, 3)
+
+        rsa_idxes = jax.random.randint(random_sa_key, shape=(1024,), minval=0, maxval=args.num_envs * (args.episode_length - 1))
+        rg_idxes = jax.random.randint(random_g_key, shape=(1024,), minval=0, maxval=args.num_envs * (args.episode_length - 1))
+
+        rs, ra = train_data.states[rsa_idxes], train_data.actions[rsa_idxes]
+        rg = train_data.goals[rg_idxes]
+
+        sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(training_state.critic_state.params["sa_encoder"]), jax.lax.stop_gradient(training_state.critic_state.params["g_encoder"])
+        random_sa_repr = sa_encoder.apply(sa_encoder_params, rs, ra)
+        random_g_repr = g_encoder.apply(g_encoder_params, rg)            
+        logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
+        return (train_data, key), random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
+            
     @jax.jit
     def training_step(training_state, env_state, data, key):
-        training_key, sample_key, shuffle_key = jax.random.split(key, 3)
+        training_key, sample_key, shuffle_key, command_goal_key = jax.random.split(key, 4)
         sample_batch_keys = jax.random.split(sample_key, data.observation.shape[1])
-        train_data = jax.vmap( prepare_training_data, in_axes=(1, 0) )(data, sample_batch_keys)
 
+        train_data = jax.vmap( prepare_training_data, in_axes=(1, 0) )(data, sample_batch_keys)
+        
         train_data = jax.tree_util.tree_map(
             lambda x: jnp.reshape(x, (-1,) + x.shape[2:], order="F"),
             train_data,
         )
         permutation = jax.random.permutation(shuffle_key, len(train_data.states))
         train_data = jax.tree_util.tree_map(lambda x: x[permutation], train_data)
+
         train_data = jax.tree_util.tree_map(
             lambda x: jnp.reshape(x, (args.num_train_steps_per_iteration, args.batch_size) + x.shape[1:]),
             train_data,
@@ -465,23 +497,29 @@ if __name__ == "__main__":
 
         (training_state, _,), metrics = jax.lax.scan(sgd_step, (training_state, training_key), train_data)
 
+        train_data = jax.tree_util.tree_map(
+            lambda x: jnp.reshape(x, (-1,) + x.shape[2:], order="F"),
+            train_data,
+        )
+
+        (train_data, _), explore_goal_reps = jax.lax.scan(get_worst_best_goal, (train_data, command_goal_key), (), length=args.num_envs)
+
+        training_state = training_state.replace(
+            commanded_goals=explore_goal_reps,
+        )
+
         return training_state, env_state, metrics
     
     @jax.jit
     def prepare_training_data(transition, sample_key):
         gamma, obs_dim, goal_start_idx, goal_end_idx = args.gamma, args.obs_dim, args.goal_start_idx, args.goal_end_idx
 
-        seq_len = transition.observation.shape[0]
+        seq_len = transition.observation.shape[0]       # epsode_len, -1 
         arrangement = jnp.arange(seq_len)
         is_future_mask = jnp.array(arrangement[:, None] < arrangement[None], dtype=jnp.float32)
         discount = gamma ** jnp.array(arrangement[None] - arrangement[:, None], dtype=jnp.float32)        
-        probs = is_future_mask * discount  
-        
-        single_trajectories = jnp.concatenate(
-            [transition.extras["state_extras"]["seed"][:, jnp.newaxis].T] * seq_len, axis=0
-        )
-
-        probs = probs * jnp.equal(single_trajectories, single_trajectories.T) + jnp.eye(seq_len) * 1e-5
+        probs = is_future_mask * discount
+        probs = probs + jnp.eye(seq_len) * 1e-5
         
         goal_index = jax.random.categorical(sample_key, jnp.log(probs))
         goal = jnp.take(transition.observation, goal_index[:-1], axis=0)[:, goal_start_idx : goal_end_idx] 
@@ -501,9 +539,6 @@ if __name__ == "__main__":
         episode_length=args.episode_length,
         key=eval_env_key,
     )
-
-    # To-do: Add the logsumexp min goal selection before the start of every episode.
-    # To-do: Remove the seed and same episode flag because all timesteps belong to the same episode in the online case.
 
     # To-do: write a fully jitted training loop in between evaluations
     # To-do: remove unnecessary @jits

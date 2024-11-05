@@ -99,11 +99,6 @@ def save_params(path: str, params: Any):
 if __name__ == "__main__":
 
     args = tyro.cli(Args)
-    args.num_iterations = 1 + args.total_env_steps // ( (args.episode_length - 1) * args.num_envs)
-    args.num_train_steps_per_iteration = ( (args.episode_length - 1) * args.num_envs) // (args.batch_size)
-    args.update_to_data = ((args.episode_length - 1) * args.num_envs ) // args.num_train_steps_per_iteration
-    
-    eval_every_iters = np.ceil( (args.num_iterations / args.num_evals) )
 
     run_name = f"{args.env_id}__{args.exp_name}__{args.seed}__{int(time.time())}"
 
@@ -144,56 +139,15 @@ if __name__ == "__main__":
         env = Ant(
             backend="spring",
             exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=True,
+            terminate_when_unhealthy=False,
         )
 
         args.obs_dim = 29
         args.goal_start_idx = 0
         args.goal_end_idx = 2
 
-    elif "maze" in args.env_id and "ant" in args.env_id:
-        from envs.ant_maze import AntMaze
-        env = AntMaze(
-            backend="spring",
-            exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=True,
-            maze_layout_name=args.env_id[4:]
-        )
+        args.episode_length = 250
 
-        args.obs_dim = 29
-        args.goal_start_idx = 0
-        args.goal_end_idx = 2
-
-    elif args.env_id == "ant_push":
-        from envs.ant_push import AntPush
-        env = AntPush(
-            backend="mjx",
-            exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=True,
-        )
-
-        args.obs_dim = 31
-        args.goal_start_idx = 0
-        args.goal_end_idx = 2
-
-    elif args.env_id == "ant_ball":
-        from envs.ant_ball import AntBall
-
-        env = AntBall(backend="spring")
-
-        args.obs_dim = 31
-        args.goal_start_idx = -4
-        args.goal_end_idx = -2
-
-    elif args.env_id == "humanoid":
-        from envs.humanoid import Humanoid
-
-        env=Humanoid(backend="spring")
-
-        args.obs_dim = 268
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-    
     elif args.env_id == "humanoid_standup":
         from envs.humanoid_standup import HumanoidStandup
 
@@ -202,15 +156,19 @@ if __name__ == "__main__":
         args.obs_dim = 244
         args.goal_start_idx = 0
         args.goal_end_idx = 1
-        
-    elif "maze" in args.env_id and "humanoid" in args.env_id:
-        from envs.humanoid_maze import HumanoidMaze
-        
-        env=HumanoidMaze(backend="spring",  maze_layout_name=args.env_id[9:])
-        
+
+        args.episode_length = 250
+    
+    elif args.env_id == "humanoid":
+        from envs.humanoid import Humanoid
+
+        env=Humanoid(backend="spring", terminate_when_unhealthy=False)
+
         args.obs_dim = 268
         args.goal_start_idx = 0
         args.goal_end_idx = 3
+
+        args.episode_length = 250
 
     elif args.env_id == "humanoid_easy":
         from envs.humanoid_easy import HumanoidEasy
@@ -221,24 +179,17 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 3
 
-    elif args.env_id == "pusher":
-        from envs.pusher import Pusher
+        args.episode_length = 250
 
-        env=Pusher(backend="generalized", kind="hard")
+    elif "maze" in args.env_id and "humanoid" in args.env_id:
+        from envs.humanoid_maze import HumanoidMaze
         
-        args.obs_dim = 20
-        args.goal_start_idx = 10
-        args.goal_end_idx = 13
-            
-    elif args.env_id == "pusher2":
-        from envs.pusher2 import Pusher2
+        env=HumanoidMaze(backend="spring",  maze_layout_name=args.env_id[9:], terminate_when_unhealthy=False)
         
-        env=Pusher2(backend="generalized")
+        args.obs_dim = 268
+        args.goal_start_idx = 0
+        args.goal_end_idx = 3
 
-        args.obs_dim = 23
-        args.goal_start_idx = 10
-        args.goal_end_idx = 16
-    
     elif args.env_id == "arm_reach":
         from envs.manipulation.arm_reach import ArmReach
 
@@ -247,7 +198,7 @@ if __name__ == "__main__":
         args.obs_dim = 13
         args.goal_start_idx = 7
         args.goal_end_idx = 10
-
+        
         args.episode_length = 50
     
     elif args.env_id == "arm_push_hard":
@@ -260,7 +211,7 @@ if __name__ == "__main__":
         args.goal_end_idx = 3
         
         args.episode_length = 80
-
+    
     elif args.env_id == "arm_binpick_hard":
         from envs.manipulation.arm_binpick_hard import ArmBinpickHard
 
@@ -271,10 +222,22 @@ if __name__ == "__main__":
         args.goal_end_idx = 3
         
         args.episode_length = 80
-        
+
     else:
         raise NotImplementedError
     
+    args.num_iterations = 1 + args.total_env_steps // ( (args.episode_length - 1) * args.num_envs)
+    args.num_train_steps_per_iteration = ( (args.episode_length - 1) * args.num_envs) // (args.batch_size)
+    args.update_to_data = ((args.episode_length - 1) * args.num_envs ) // args.num_train_steps_per_iteration
+    eval_every_iters = np.ceil( (args.num_iterations / args.num_evals) )
+
+    print("=" * 60)
+    print("number of iterations: " + str(args.num_iterations))
+    print("number of training steps iterations: " + str(args.num_train_steps_per_iteration))
+    print("update_to_data: " + str(args.update_to_data))
+    print("eval after every: " + str(eval_every_iters) + " iterations.")
+    print("=" * 60)
+
     env = EpisodeWrapper(env, args.episode_length, action_repeat=1)
     env = VmapWrapper(env)
     env = AutoResetWrapper(env)
@@ -496,6 +459,7 @@ if __name__ == "__main__":
     def training_step(training_state, env_state, data, key):
         training_key, sample_key, shuffle_key = jax.random.split(key, 3)
         sample_batch_keys = jax.random.split(sample_key, data.observation.shape[1])
+
         train_data = jax.vmap( prepare_training_data, in_axes=(1, 0) )(data, sample_batch_keys)
 
         train_data = jax.tree_util.tree_map(
@@ -517,17 +481,12 @@ if __name__ == "__main__":
     def prepare_training_data(transition, sample_key):
         gamma, obs_dim, goal_start_idx, goal_end_idx = args.gamma, args.obs_dim, args.goal_start_idx, args.goal_end_idx
 
-        seq_len = transition.observation.shape[0]
+        seq_len = transition.observation.shape[0]       # epsode_len, -1 
         arrangement = jnp.arange(seq_len)
         is_future_mask = jnp.array(arrangement[:, None] < arrangement[None], dtype=jnp.float32)
         discount = gamma ** jnp.array(arrangement[None] - arrangement[:, None], dtype=jnp.float32)        
-        probs = is_future_mask * discount  
-        
-        single_trajectories = jnp.concatenate(
-            [transition.extras["state_extras"]["seed"][:, jnp.newaxis].T] * seq_len, axis=0
-        )
-
-        probs = probs * jnp.equal(single_trajectories, single_trajectories.T) + jnp.eye(seq_len) * 1e-5
+        probs = is_future_mask * discount
+        probs = probs + jnp.eye(seq_len) * 1e-5
         
         goal_index = jax.random.categorical(sample_key, jnp.log(probs))
         goal = jnp.take(transition.observation, goal_index[:-1], axis=0)[:, goal_start_idx : goal_end_idx] 
