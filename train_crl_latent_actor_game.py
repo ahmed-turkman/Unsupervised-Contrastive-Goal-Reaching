@@ -420,8 +420,7 @@ if __name__ == "__main__":
             ra = nn.tanh( action_means )
             random_sa_repr = sa_encoder.apply(sa_encoder_params, rs, ra)
                        
-            # logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
-            logits = random_sa_repr @ random_g_repr.T
+            logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
             return random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
         
         random_g_key, key = jax.random.split(key, 2)
@@ -490,8 +489,7 @@ if __name__ == "__main__":
             log_prob = log_prob.sum(-1)           # shape = B
 
             sa_repr = sa_encoder.apply(sa_encoder_params, state, action)
-            # qf_pi = -jnp.sqrt(jnp.sum((sa_repr - g_repr) ** 2, axis=-1))
-            qf_pi = jnp.sum( (sa_repr * g_repr), axis=-1)                           # shape = B
+            qf_pi = -jnp.sqrt(jnp.sum((sa_repr - g_repr) ** 2, axis=-1))        # shape = B
 
             actor_loss = jnp.mean( jnp.exp(log_alpha) * log_prob - (qf_pi) )
 
@@ -532,11 +530,8 @@ if __name__ == "__main__":
             g_repr = g_encoder.apply(g_encoder_params, goal)
             
             # InfoNCE
-            # logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1)) #shape = BxB
-            # critic_loss = -jnp.mean(jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1))
-
-            logits = sa_repr @ g_repr.T
-            critic_loss = - jnp.mean( 2 * jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1) - jax.nn.logsumexp(logits, axis=0) ) 
+            logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1)) #shape = BxB
+            critic_loss = -jnp.mean(jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1))
 
             # logsumexp regularisation
             logsumexp = jax.nn.logsumexp(logits + 1e-6, axis=1)
