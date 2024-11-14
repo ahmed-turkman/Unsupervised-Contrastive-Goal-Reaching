@@ -296,7 +296,7 @@ if __name__ == "__main__":
         actor_state=actor_state,
         critic_state=critic_state,
         alpha_state=alpha_state,
-        commanded_goals=jnp.zeros((args.num_envs, args.rep_size)),
+        commanded_goals=jnp.zeros((args.num_envs, args.goal_end_idx - args.goal_start_idx)),
     )
 
     def deterministic_actor_step(training_state, env, env_state, extra_fields):
@@ -317,13 +317,12 @@ if __name__ == "__main__":
                         )
 
     def actor_step(training_state, env, env_state, key, extra_fields):
-        # g_encoder_params = training_state.critic_state.params["g_encoder"]
+        g_encoder_params = training_state.critic_state.params["g_encoder"]
         
         obs = env_state.obs
         state = obs[:, :args.obs_dim]
         # goal = obs[:, args.obs_dim:]
-        # g_repr = g_encoder.apply(g_encoder_params, goal)
-        g_repr = training_state.commanded_goals
+        g_repr = g_encoder.apply(g_encoder_params, training_state.commanded_goals)
 
         means, log_stds = actor.apply(training_state.actor_state.params, state, g_repr)
         stds = jnp.exp(log_stds)
@@ -458,23 +457,18 @@ if __name__ == "__main__":
         
         return (training_state, key,), metrics
     
-
     @jax.jit
     def get_worst_best_goal(carry, unused_t):
-        train_data, key = carry 
-        random_sa_key, random_g_key, key = jax.random.split(key, 3)
-
-        rsa_idxes = jax.random.randint(random_sa_key, shape=(1024,), minval=0, maxval=args.num_envs * (args.episode_length - 1))
-        rg_idxes = jax.random.randint(random_g_key, shape=(1024,), minval=0, maxval=args.num_envs * (args.episode_length - 1))
-
-        rs, ra = train_data.states[rsa_idxes], train_data.actions[rsa_idxes]
-        rg = train_data.goals[rg_idxes]
-
+        init_eid, train_data, key = carry 
+        rs = jax.lax.dynamic_slice_in_dim( train_data.states, init_eid * (args.episode_length-1),  (args.episode_length-1) )
+        ra = jax.lax.dynamic_slice_in_dim( train_data.actions, init_eid * (args.episode_length-1),  (args.episode_length-1) )
+        rg = jax.lax.dynamic_slice_in_dim( train_data.goals, init_eid * (args.episode_length-1),  (args.episode_length-1) )
+    
         sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(training_state.critic_state.params["sa_encoder"]), jax.lax.stop_gradient(training_state.critic_state.params["g_encoder"])
         random_sa_repr = sa_encoder.apply(sa_encoder_params, rs, ra)
         random_g_repr = g_encoder.apply(g_encoder_params, rg)            
         logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
-        return (train_data, key), random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
+        return (init_eid + 1, train_data, key), rg[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
             
     @jax.jit
     def training_step(training_state, env_state, data, key):
@@ -490,23 +484,19 @@ if __name__ == "__main__":
         permutation = jax.random.permutation(shuffle_key, len(train_data.states))
         train_data = jax.tree_util.tree_map(lambda x: x[permutation], train_data)
 
+        init_eid = 0
+        (_, train_data, _), explore_goals = jax.lax.scan(get_worst_best_goal, (init_eid, train_data, command_goal_key), (), length=args.num_envs)
+
+        training_state = training_state.replace(
+            commanded_goals=explore_goals,
+        )
+
         train_data = jax.tree_util.tree_map(
             lambda x: jnp.reshape(x, (args.num_train_steps_per_iteration, args.batch_size) + x.shape[1:]),
             train_data,
         )
 
         (training_state, _,), metrics = jax.lax.scan(sgd_step, (training_state, training_key), train_data)
-
-        train_data = jax.tree_util.tree_map(
-            lambda x: jnp.reshape(x, (-1,) + x.shape[2:], order="F"),
-            train_data,
-        )
-
-        (train_data, _), explore_goal_reps = jax.lax.scan(get_worst_best_goal, (train_data, command_goal_key), (), length=args.num_envs)
-
-        training_state = training_state.replace(
-            commanded_goals=explore_goal_reps,
-        )
 
         return training_state, env_state, metrics
     
@@ -553,7 +543,6 @@ if __name__ == "__main__":
         training_state, env_state, data = rollout_policy(
             training_state, env_state, iteration_key
         )
-
         training_state, env_state, metrics = training_step(
             training_state, env_state, data, training_key
         )
