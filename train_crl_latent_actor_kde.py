@@ -412,11 +412,12 @@ if __name__ == "__main__":
             return (training_state, env_state, next_key), transition
 
         @jax.jit
-        def get_worst_best_goal(rs, ra, rg):
+        def get_worst_best_goal(rs, ra, rg, rgs, rga):
             sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(training_state.critic_state.params["sa_encoder"]), jax.lax.stop_gradient(training_state.critic_state.params["g_encoder"])
             random_sa_repr = sa_encoder.apply(sa_encoder_params, rs, ra)
+            random_ga_repr = sa_encoder.apply(sa_encoder_params, rgs, rga)
             random_g_repr = g_encoder.apply(g_encoder_params, rg)            
-            logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
+            logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1)) + jnp.sqrt(jnp.sum((random_ga_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
             return random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
         
         random_g_key, key = jax.random.split(key, 2)
@@ -427,8 +428,10 @@ if __name__ == "__main__":
         
         permutation = jax.random.permutation(random_g_key, len(transitions.extras['goal']))
         random_goals = transitions.extras['goal'][permutation].reshape(args.num_envs, args.num_envs, -1)
+        random_goal_states = transitions.extras['goal_state'][permutation].reshape(args.num_envs, args.num_envs, -1)
+        random_goal_actions = transitions.extras['goal_action'][permutation].reshape(args.num_envs, args.num_envs, -1)
 
-        explore_goal_reps = jax.vmap(get_worst_best_goal, in_axes=0)(random_states, random_actions, random_goals)
+        explore_goal_reps = jax.vmap(get_worst_best_goal, in_axes=0)(random_states, random_actions, random_goals, random_goal_states, random_goal_actions)
 
         (training_state, env_state, _), data = jax.lax.scan(f, (training_state, env_state, key), (), length=args.unroll_length)
 
@@ -594,7 +597,7 @@ if __name__ == "__main__":
             transitions,
         )
 
-        permutation = jax.random.permutation(experience_key2, len(transitions.observation))
+        permutation = jax.random.permutation(experience_key2, len(transitions.action))
         transitions = jax.tree_util.tree_map(lambda x: x[permutation], transitions)
 
         # update buffer
