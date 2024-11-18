@@ -155,6 +155,8 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 2
 
+        args.episode_length = 300
+
     elif "maze" in args.env_id and "ant" in args.env_id:
         from envs.ant_maze import AntMaze
         env = AntMaze(
@@ -168,6 +170,15 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 2
 
+        if "hardest" in args.env_id:
+            args.episode_length = 600
+        elif "big" in args.env_id:
+            args.episode_length = 500
+        elif "u_maze" in args.env_id:
+            args.episode_length = 400
+        else:
+            raise NotImplementedError
+
     elif args.env_id == "ant_push":
         from envs.ant_push import AntPush
         env = AntPush(
@@ -179,6 +190,8 @@ if __name__ == "__main__":
         args.obs_dim = 31
         args.goal_start_idx = 0
         args.goal_end_idx = 2
+
+        args.episode_length = 400
     
     elif args.env_id == "ant_ball":
         from envs.ant_ball import AntBall
@@ -189,6 +202,8 @@ if __name__ == "__main__":
         args.goal_start_idx = -4
         args.goal_end_idx = -2
 
+        args.episode_length = 400
+
     elif args.env_id == "humanoid_standup":
         from envs.humanoid_standup import HumanoidStandup
 
@@ -197,6 +212,8 @@ if __name__ == "__main__":
         args.obs_dim = 244
         args.goal_start_idx = 0
         args.goal_end_idx = 1
+
+        args.episode_length = 300
     
     elif args.env_id == "humanoid":
         from envs.humanoid import Humanoid
@@ -206,24 +223,8 @@ if __name__ == "__main__":
         args.obs_dim = 268
         args.goal_start_idx = 0
         args.goal_end_idx = 3
-    
-    elif args.env_id == "humanoid_easy":
-        from envs.humanoid_easy import HumanoidEasy
 
-        env=HumanoidEasy(backend="spring", terminate_when_unhealthy=False)
-
-        args.obs_dim = 268
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-
-    elif "maze" in args.env_id and "humanoid" in args.env_id:
-        from envs.humanoid_maze import HumanoidMaze
-        
-        env=HumanoidMaze(backend="spring",  maze_layout_name=args.env_id[9:], terminate_when_unhealthy=False)
-        
-        args.obs_dim = 268
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
+        args.episode_length = 300
 
     elif args.env_id == "pusher":
         from envs.pusher import Pusher
@@ -234,47 +235,7 @@ if __name__ == "__main__":
         args.goal_start_idx = 10
         args.goal_end_idx = 13
         
-    elif args.env_id == "pusher2":
-        from envs.pusher2 import Pusher2
-        
-        env=Pusher2(backend="generalized")
-
-        args.obs_dim = 23
-        args.goal_start_idx = 10
-        args.goal_end_idx = 16
-    
-    elif args.env_id == "arm_reach":
-        from envs.manipulation.arm_reach import ArmReach
-
-        env=ArmReach(backend="mjx")
-
-        args.obs_dim = 13
-        args.goal_start_idx = 7
-        args.goal_end_idx = 10
-        
-        args.episode_length = 50
-    
-    elif args.env_id == "arm_push_hard":
-        from envs.manipulation.arm_push_hard import ArmPushHard
-
-        env=ArmPushHard(backend="mjx")
-
-        args.obs_dim = 17
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-        
-        args.episode_length = 80
-    
-    elif args.env_id == "arm_binpick_hard":
-        from envs.manipulation.arm_binpick_hard import ArmBinpickHard
-
-        env=ArmBinpickHard(backend="mjx")
-
-        args.obs_dim = 17
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-        
-        args.episode_length = 80
+        args.episode_length = 300
 
     else:
         raise NotImplementedError
@@ -394,6 +355,10 @@ if __name__ == "__main__":
         actions = nn.tanh( means + stds * jax.random.normal(key, shape=means.shape, dtype=means.dtype) )
 
         nstate = env.step(env_state, actions)
+        
+        print(training_state.env_steps, nstate)
+        exit()
+
         state_extras = {x: nstate.info[x] for x in extra_fields}
         
         return training_state, nstate, Transition(
@@ -597,22 +562,23 @@ if __name__ == "__main__":
         permutation = jax.random.permutation(experience_key2, len(transitions.observation))
         transitions = jax.tree_util.tree_map(lambda x: x[permutation], transitions)
 
-        # update buffer
-        training_state, env_state, buffer_state = get_experience(
-            training_state,
-            transitions,
-            env_state,
-            buffer_state,
-            experience_key1,
-        )
-        training_state = training_state.replace(
-            env_steps=training_state.env_steps + args.env_steps_per_actor_step,
-        )
+        with jax.disable_jit():
+            # update buffer
+            training_state, env_state, buffer_state = get_experience(
+                training_state,
+                transitions,
+                env_state,
+                buffer_state,
+                experience_key1,
+            )
+            training_state = training_state.replace(
+                env_steps=training_state.env_steps + args.env_steps_per_actor_step,
+            )
 
-        transitions = jax.tree_util.tree_map(
-            lambda x: jnp.reshape(x, (-1, args.batch_size) + x.shape[1:]),
-            transitions,
-        )
+            transitions = jax.tree_util.tree_map(
+                lambda x: jnp.reshape(x, (-1, args.batch_size) + x.shape[1:]),
+                transitions,
+            )
         
         # take actor-step worth of training-step
         (training_state, _,), metrics = jax.lax.scan(sgd_step, (training_state, training_key), transitions)
