@@ -10,15 +10,17 @@ from envs.nx_envs import Environment, Timestep
 
 from navix.states import State
 from navix import register_env
-from navix.components import EMPTY_POCKET_ID, DISCARD_PILE_IDX, Directional, HasColour, Openable
+from navix.components import EMPTY_POCKET_ID, Directional, HasColour, Openable
 from navix.rendering.cache import RenderingCache
 from navix.rendering.registry import PALETTE
-from navix.entities import Entities, Goal, Player, Wall, EntityIds, Door, Key
-from navix.grid import random_positions, random_directions, room, horizontal_wall, vertical_wall
-from navix.spaces import Space, Discrete, Continuous
+from navix.entities import Player, Wall, EntityIds, Door, Key
+from navix.grid import random_positions, random_directions, room
+from navix.spaces import Discrete
 from navix.grid import mask_by_coordinates, room, random_positions, random_directions
 
 door_key_88_goal_coords = jnp.array([6,6], dtype=jnp.int32)
+
+door_key_goal_coords = jnp.array([14,14], dtype=jnp.int32)
 
 class gcrl_DoorKey(Environment):
     random_start: bool = struct.field(pytree_node=False, default=False)
@@ -43,8 +45,8 @@ class gcrl_DoorKey(Environment):
         # door_row = jax.random.randint(k3, (), 1, self.height - 1)  # row
 
         # used fixed door positions
-        door_col = 4
-        door_row = 4
+        door_col = 8
+        door_row = 8
 
         door_pos = jnp.asarray((door_row, door_col))
         doors = Door.create(
@@ -91,7 +93,8 @@ class gcrl_DoorKey(Environment):
         # goals = Goal.create(position=goal_pos, probability=jnp.asarray(1.0))
 
         # spawn key
-        key_pos = random_positions(k2, first_room, exclude=player_pos)
+        # key_pos = random_positions(k2, first_room, exclude=player_pos)
+        key_pos = jnp.asarray([10, 1])
         keys = Key.create(position=key_pos, id=jnp.asarray(3), colour=PALETTE.YELLOW)
 
         # remove the wall beneath the door
@@ -119,6 +122,17 @@ class gcrl_DoorKey(Environment):
             step_type=jnp.asarray(0, dtype=jnp.int32),
             state=state,
         )
+
+def on_goal_reached_88(prev_state: State, action: Array, state: State) -> Array:
+    """A reward function that returns 1 when the goal is reached, and 0 otherwise.
+
+    Args:
+        state (State): The current state of the game.
+
+    Returns:
+        Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
+    """
+    return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array([6,6], dtype=jnp.int32)), dtype=jnp.float32)
 
 def on_goal_reached(prev_state: State, action: Array, state: State) -> Array:
     """A reward function that returns 1 when the goal is reached, and 0 otherwise.
@@ -195,6 +209,25 @@ register_env(
         observation_space=kwargs.pop("observation_space", Discrete.create(
                 n_elements=9,
                 shape=(8, 8, 1),
+                dtype=jnp.float32,
+            )),
+        reward_fn=kwargs.pop("reward_fn", on_goal_reached_88),
+        termination_fn=kwargs.pop("termination_fn", free),
+        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+        *args,
+        **kwargs,
+    ),
+)
+
+register_env(
+    "gcrl_door_key",
+    lambda *args, **kwargs: gcrl_DoorKey.create(
+        height=16,
+        width=16,
+        observation_fn=kwargs.pop("observation_fn", symbolic),
+        observation_space=kwargs.pop("observation_space", Discrete.create(
+                n_elements=9,
+                shape=(16, 16, 1),
                 dtype=jnp.float32,
             )),
         reward_fn=kwargs.pop("reward_fn", on_goal_reached),

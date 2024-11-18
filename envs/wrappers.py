@@ -8,7 +8,7 @@ from typing import Callable, Dict, Optional, Tuple
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from matplotlib.colors import ListedColormap, BoundaryNorm
-
+    
 # from https://github.com/google/brax/blob/main/brax/envs/wrappers/training.py
 
 class EpisodeWrapper(Wrapper):

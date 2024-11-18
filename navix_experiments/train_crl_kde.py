@@ -151,24 +151,28 @@ if __name__ == "__main__":
     if args.env_id == "gcrl_four_rooms":
         from envs.nx_four_rooms import gcrl_FourRooms, four_rooms_goal_coords as env_goal_coords
         env = nx.make('gcrl_four_rooms')
-        # goal_shape = env.observation_space.shape[:2]
-        # args.goal_start_channel = 0
-        # args.goal_end_channel = 1
         grid_shape = (16,16)
 
     elif args.env_id == "gcrl_empty":
         from envs.nx_empty import gcrl_empty, empty_goal_coords as env_goal_coords
         env = nx.make('gcrl_empty')
-        # goal_shape = env.observation_space.shape[:2]
-        # args.goal_start_channel = 0
-        # args.goal_end_channel = 1
         grid_shape = (16,16)
     
-    elif args.env_id == "gcrl_door_key-8x8":
-        from envs.nx_door_key import gcrl_DoorKey, door_key_88_goal_coords as env_goal_coords
-        env = nx.make('gcrl_door_key-8x8')
-        grid_shape = (8,8)
+    elif args.env_id == "gcrl_door_key":
+        from envs.nx_door_key import gcrl_DoorKey, door_key_goal_coords as env_goal_coords
+        env = nx.make('gcrl_door_key')
+        grid_shape = (16,16)
         
+    elif args.env_id == 'Navix-KeyCorridorS3R1-v0':
+        from envs.nx_key_corridor import gcrl_KeyCorridor, key_corridor_S3R1_coords as env_goal_coords
+        env = nx.make('Navix-KeyCorridorS3R1-v0')
+        grid_shape = (3,7)
+
+    elif args.env_id == 'Navix-KeyCorridorS3R2-v0':
+        from envs.nx_key_corridor import gcrl_KeyCorridor, key_corridor_S3R2_coords as env_goal_coords
+        env = nx.make('Navix-KeyCorridorS3R2-v0')
+        grid_shape = (5,7)
+
     else:
         raise NotImplementedError
     
@@ -254,7 +258,7 @@ if __name__ == "__main__":
         s_repr = sa_encoder.apply(training_state.critic_state.params["sa_encoder"], state).reshape(-1, action_size, args.rep_size)
 
         logits = -jnp.sqrt( jnp.sum( ( s_repr - g_repr ) ** 2, axis=-1) )
-        actions =  jax.random.categorical(key, logits, axis=-1)
+        actions =  jax.random.categorical(key, logits / 0.1, axis=-1)
         # actions = jnp.argmax(logits, axis=-1)
 
         nstate = env_step_jit_vmap(env_state, actions)
@@ -384,7 +388,7 @@ if __name__ == "__main__":
         s_repr = sa_encoder.apply(training_state.critic_state.params["sa_encoder"], state).reshape(-1, action_size, args.rep_size)
         g_reps = jnp.repeat(explore_goal_rep[:, None, :], action_size, axis=1)
         logits = -jnp.sqrt( jnp.sum( ( s_repr - g_reps ) ** 2, axis=-1) )
-        actions = jax.random.categorical(key, logits, axis=-1)
+        actions =  jax.random.categorical(key, logits / 0.1, axis=-1)
 
         nstate = env_step_jit_vmap(env_state, actions)
         state_extras = {x: nstate.info[x] for x in extra_fields}

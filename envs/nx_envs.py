@@ -264,3 +264,72 @@ class Environment(struct.PyTreeNode):
                     observation_fn
                 )
             )
+        
+from navix.components import (
+    Positionable,
+    Directional,
+    HasColour,
+    HasTag,
+    Stochastic,
+    Openable,
+    Pickable,
+    Holder,
+    HasSprite,
+)
+
+from navix.rendering.registry import SPRITES_REGISTRY
+from navix.entities import Entity, Entities, EntityIds
+
+class Door(Entity, Openable, HasColour):
+    """Consumable items are world objects that can be consumed by the player.
+    Consuming an item requires a tool (e.g. a key to open a door).
+    A tool is an id (int) of another item, specified in the `requires` field (-1 if no tool is required).
+    After an item is consumed, it is both removed from the `state.entities` collection, and replaced in the grid
+    by the item specified in the `replacement` field (0 = floor by default).
+    Examples of consumables are doors (to open) food (to eat) and water (to drink), etc.
+    """
+
+    @classmethod
+    def create(
+        cls,
+        position: Array,
+        requires: Array,
+        colour: Array,
+        open: Array,
+    ) -> Door:
+        colour = jnp.asarray(colour, dtype=jnp.uint8)
+        return cls(
+            position=position,
+            requires=requires,
+            open=open,
+            colour=colour,
+        )
+
+    @property
+    def walkable(self) -> Array:
+        return self.open == jnp.broadcast_to(jnp.asarray(1), self.shape)
+
+    @property
+    def transparent(self) -> Array:
+        return self.open
+
+    @property
+    def sprite(self) -> Array:
+        sprite = SPRITES_REGISTRY[Entities.DOOR][
+            self.colour, jnp.asarray(self.open + 2 * self.locked, dtype=jnp.int32)
+        ]
+        if sprite.ndim == 3:
+            # batch it
+            sprite = sprite[None]
+        # ensure same batch size
+        if sprite.shape[0] != self.position.shape[0]:
+            sprite = jnp.broadcast_to(sprite, (*self.shape, *sprite.shape[1:]))
+        return sprite
+
+    @property
+    def tag(self) -> Array:
+        return jnp.broadcast_to(EntityIds.DOOR, self.shape)
+
+    @property
+    def locked(self) -> Array:
+        return self.requires != jnp.asarray(-1)
