@@ -21,6 +21,10 @@ key_corridor_S3R1_coords = jnp.array([1,5], dtype=jnp.int32)
 
 key_corridor_S3R2_coords = jnp.array([3,5], dtype=jnp.int32)
 
+key_corridor_S3R3_coords = jnp.array([3,5], dtype=jnp.int32)
+
+key_corridor_S4R3_coords = jnp.array([4,7], dtype=jnp.int32)
+
 key_corridor_S6R3_coords = jnp.array([6,11], dtype=jnp.int32)
 
 class gcrl_KeyCorridor(Environment):
@@ -158,6 +162,28 @@ def on_goal_reached_S3R2(prev_state: State, action: Array, state: State) -> Arra
     """
     return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S3R2_coords, dtype=jnp.int32)), dtype=jnp.float32)
 
+def on_goal_reached_S3R3(prev_state: State, action: Array, state: State) -> Array:
+    """A reward function that returns 1 when the goal is reached, and 0 otherwise.
+
+    Args:
+        state (State): The current state of the game.
+
+    Returns:
+        Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
+    """
+    return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S3R3_coords, dtype=jnp.int32)), dtype=jnp.float32)
+
+def on_goal_reached_S4R3(prev_state: State, action: Array, state: State) -> Array:
+    """A reward function that returns 1 when the goal is reached, and 0 otherwise.
+
+    Args:
+        state (State): The current state of the game.
+
+    Returns:
+        Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
+    """
+    return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S4R3_coords, dtype=jnp.int32)), dtype=jnp.float32)
+
 def free(prev_state: State, action: Array, state: State) -> Array:
     """never terminate.
 
@@ -227,6 +253,7 @@ register_env(
             )),
         reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R1),
         termination_fn=kwargs.pop("termination_fn", free),
+        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
         *args,
         **kwargs,
     ),
@@ -244,10 +271,12 @@ register_env(
             )),
         reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R2),
         termination_fn=kwargs.pop("termination_fn", free),
+        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
         *args,
         **kwargs,
     ),
 )
+
 register_env(
     "Navix-KeyCorridorS3R3-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(
@@ -259,12 +288,14 @@ register_env(
                 shape=(7, 7, 1),
                 dtype=jnp.float32,
             )),
-        reward_fn=kwargs.pop("reward_fn", nx.rewards.on_goal_reached),
-        termination_fn=kwargs.pop("termination_fn", nx.terminations.on_goal_reached),
+        reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R3),
+        termination_fn=kwargs.pop("termination_fn", free),
+        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
         *args,
         **kwargs,
     ),
 )
+
 register_env(
     "Navix-KeyCorridorS4R3-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(
@@ -278,10 +309,12 @@ register_env(
             )),
         reward_fn=kwargs.pop("reward_fn", nx.rewards.on_goal_reached),
         termination_fn=kwargs.pop("termination_fn", nx.terminations.on_goal_reached),
+        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
         *args,
         **kwargs,
     ),
 )
+
 register_env(
     "Navix-KeyCorridorS5R3-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(
@@ -295,10 +328,12 @@ register_env(
             )),
         reward_fn=kwargs.pop("reward_fn", nx.rewards.on_goal_reached),
         termination_fn=kwargs.pop("termination_fn", nx.terminations.on_goal_reached),
+        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
         *args,
         **kwargs,
     ),
 )
+
 register_env(
     "Navix-KeyCorridorS6R3-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(
@@ -312,6 +347,7 @@ register_env(
             )),
         reward_fn=kwargs.pop("reward_fn", nx.rewards.on_goal_reached),
         termination_fn=kwargs.pop("termination_fn", nx.terminations.on_goal_reached),
+        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
         *args,
         **kwargs,
     ),

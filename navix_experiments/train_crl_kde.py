@@ -173,6 +173,16 @@ if __name__ == "__main__":
         env = nx.make('Navix-KeyCorridorS3R2-v0')
         grid_shape = (5,7)
 
+    elif args.env_id == 'Navix-KeyCorridorS3R3-v0':
+        from envs.nx_key_corridor import gcrl_KeyCorridor, key_corridor_S3R3_coords as env_goal_coords
+        env = nx.make('Navix-KeyCorridorS3R3-v0')
+        grid_shape = (7,7)
+
+    elif args.env_id == 'Navix-KeyCorridorS4R3-v0':
+        from envs.nx_key_corridor import gcrl_KeyCorridor, key_corridor_S4R3_coords as env_goal_coords
+        env = nx.make('Navix-KeyCorridorS4R3-v0', max_steps=300)
+        grid_shape = (10,10)
+
     else:
         raise NotImplementedError
     
@@ -367,6 +377,7 @@ if __name__ == "__main__":
             )
 
             state_extras = {x: nstate.info[x] for x in ("seed",)}
+            state_extras['goal'] = nstate.state.entities['player'].position
 
             transition = Transition(
                 observation=env_state.observation,
@@ -383,12 +394,21 @@ if __name__ == "__main__":
         
         return training_state, env_state, buffer_state
 
-    def actor_step(training_state, env_state, explore_goal_rep, key, extra_fields):
+    def actor_step(training_state, env_state, explore_goal_rep, explore_goals, key, extra_fields):
+    
+        alpha = jnp.where(
+            jnp.all(explore_goals == env_state.state.entities['player'].position[:,0,:], axis=-1),
+            10,
+            0.1,
+        )
+        alpha = jnp.tile(alpha[:, None], (1, action_size))
+
         state = env_state.observation
         s_repr = sa_encoder.apply(training_state.critic_state.params["sa_encoder"], state).reshape(-1, action_size, args.rep_size)
         g_reps = jnp.repeat(explore_goal_rep[:, None, :], action_size, axis=1)
         logits = -jnp.sqrt( jnp.sum( ( s_repr - g_reps ) ** 2, axis=-1) )
-        actions =  jax.random.categorical(key, logits / 0.1, axis=-1)
+
+        actions =  jax.random.categorical(key, logits / alpha, axis=-1)
 
         nstate = env_step_jit_vmap(env_state, actions)
         state_extras = {x: nstate.info[x] for x in extra_fields}
@@ -410,7 +430,7 @@ if __name__ == "__main__":
         def f(carry, unused_t):
             training_state, env_state, current_key = carry
             current_key, next_key = jax.random.split(current_key)
-            training_state, env_state, transition = actor_step(training_state, env_state, explore_goal_reps, current_key, extra_fields=("seed",))
+            training_state, env_state, transition = actor_step(training_state, env_state, explore_goal_reps, explore_goals, current_key, extra_fields=("seed",))
             return (training_state, env_state, next_key), transition
 
         @jax.jit
@@ -420,7 +440,7 @@ if __name__ == "__main__":
             random_sa_repr = random_sa_repr[jnp.arange(random_sa_repr.shape[0]), ra.squeeze(-1), :]
             random_g_repr = g_encoder.apply(g_encoder_params, rg)            
             logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
-            return random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
+            return random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ], rg[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
 
         random_g_key, key = jax.random.split(key, 2)
         
@@ -431,7 +451,7 @@ if __name__ == "__main__":
         permutation = jax.random.permutation(random_g_key, len(transitions.extras['goal']))
         random_goals = transitions.extras['goal'][permutation].reshape(args.num_envs, args.num_envs, 2)
 
-        explore_goal_reps = jax.vmap(get_worst_best_goal, in_axes=0)(random_states, random_actions, random_goals)
+        explore_goal_reps, explore_goals = jax.vmap(get_worst_best_goal, in_axes=0)(random_states, random_actions, random_goals)
 
         (training_state, env_state, _), data = jax.lax.scan(f, (training_state, env_state, key), (), length=args.unroll_length)
 
@@ -606,7 +626,7 @@ if __name__ == "__main__":
         t = time.time()
         key, epoch_key = jax.random.split(key)
         training_state, env_state, buffer_state, metrics = training_epoch(training_state, env_state, buffer_state, epoch_key)
-        
+            
         metrics = jax.tree_util.tree_map(jnp.mean, metrics)
         metrics = jax.tree_util.tree_map(lambda x: x.block_until_ready(), metrics)
 
