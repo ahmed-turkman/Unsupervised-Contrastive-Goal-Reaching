@@ -134,7 +134,7 @@ class TrajectoryUniformSamplingQueue():
 
         state = transition.observation[:-1, : obs_dim]
         commanded_goal = transition.observation[:-1, obs_dim:]
-        new_obs = jnp.concatenate([state, goal], axis=1)
+        # new_obs = jnp.concatenate([state, goal], axis=1)
 
         extras = {
             "state_extras": {
