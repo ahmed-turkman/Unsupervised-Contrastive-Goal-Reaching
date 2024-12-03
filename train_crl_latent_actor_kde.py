@@ -155,8 +155,6 @@ if __name__ == "__main__":
         args.goal_start_idx = 0
         args.goal_end_idx = 2
 
-        params = load_params('/home/rg9360/exploration/saved/ant__train_crl_latent_actor_kde__1__1732991521/step_78661632.pkl')
-
     elif "maze" in args.env_id and "ant" in args.env_id:
         from envs.ant_maze import AntMaze
         env = AntMaze(
@@ -208,9 +206,7 @@ if __name__ == "__main__":
         args.obs_dim = 268
         args.goal_start_idx = 0
         args.goal_end_idx = 3
-
-        params = load_params('/scratch/gpfs/rg9360/humanoid_2_bill/humanoid__train_crl_latent_actor_kde__1__1731439401/step_2458318848.pkl')
-
+    
     elif args.env_id == "humanoid_easy":
         from envs.humanoid_easy import HumanoidEasy
 
@@ -304,8 +300,7 @@ if __name__ == "__main__":
     actor = Actor(action_size=action_size)
     actor_state = TrainState.create(
         apply_fn=actor.apply,
-        # params=actor.init(actor_key, np.ones([1, args.obs_dim]), np.ones([1, args.rep_size])),
-        params=params[1],
+        params=actor.init(actor_key, np.ones([1, args.obs_dim]), np.ones([1, args.rep_size])),
         tx=optax.adam(learning_rate=args.actor_lr)
     )
 
@@ -316,8 +311,7 @@ if __name__ == "__main__":
     g_encoder_params = g_encoder.init(g_key, np.ones([1, args.goal_end_idx - args.goal_start_idx]))
     critic_state = TrainState.create(
         apply_fn=None,
-        # params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params},
-        params=params[2],
+        params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params},
         tx=optax.adam(learning_rate=args.critic_lr),
     )
 
@@ -326,8 +320,7 @@ if __name__ == "__main__":
     log_alpha = jnp.asarray(0.0, dtype=jnp.float32)
     alpha_state = TrainState.create(
         apply_fn=None,
-        # params={"log_alpha": log_alpha},
-        params=params[0],
+        params={"log_alpha": log_alpha},
         tx=optax.adam(learning_rate=args.alpha_lr),
     )
 
@@ -429,11 +422,11 @@ if __name__ == "__main__":
         random_g_key, key = jax.random.split(key, 2)
         
         # sampling random state, actions 
-        random_states = transitions.extras['state'].reshape(args.num_envs, args.num_envs, -1)
-        random_actions = transitions.action.reshape(args.num_envs, args.num_envs, -1)
+        random_states = transitions.extras['goal_obs'][:, : args.obs_dim].reshape(args.num_envs, args.num_envs, -1)
+        random_actions = transitions.extras['goal_action'].reshape(args.num_envs, args.num_envs, -1)
         
-        permutation = jax.random.permutation(random_g_key, len(transitions.extras['goal']))
-        random_goals = transitions.extras['goal'][permutation].reshape(args.num_envs, args.num_envs, -1)
+        permutation = jax.random.permutation(random_g_key, len(transitions.extras['goal_obs']))
+        random_goals = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx][permutation].reshape(args.num_envs, args.num_envs, -1)
 
         explore_goal_reps = jax.vmap(get_worst_best_goal, in_axes=0)(random_states, random_actions, random_goals)
 
@@ -468,7 +461,7 @@ if __name__ == "__main__":
  
             return (training_state, nstate, key), (transition)
 
-        (training_state, env_state, _), data =  jax.lax.scan(f, (training_state, env_state, key), (), length=10000)
+        (training_state, env_state, _), data =  jax.lax.scan(f, (training_state, env_state, key), (), length=args.unroll_length * args.num_prefill_actor_steps)
         
         buffer_state = replay_buffer.insert(buffer_state, data)
         training_state = training_state.replace(env_steps=training_state.env_steps + args.env_steps_per_actor_step * args.num_prefill_actor_steps)
@@ -479,7 +472,8 @@ if __name__ == "__main__":
     def update_actor_and_alpha(transitions, training_state, key):
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
             state = transitions.extras["state"]
-            goal = transitions.extras["goal"]
+            # goal = transitions.extras["goal"]
+            goal = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx]
             sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(critic_params["sa_encoder"]), jax.lax.stop_gradient(critic_params["g_encoder"])
             
             g_repr = g_encoder.apply(g_encoder_params, goal)
@@ -527,7 +521,7 @@ if __name__ == "__main__":
             sa_encoder_params, g_encoder_params = critic_params["sa_encoder"], critic_params["g_encoder"]
             
             state = transitions.extras["state"]
-            goal = transitions.extras["goal"] 
+            goal = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx]
             action = transitions.action
             
             sa_repr = sa_encoder.apply(sa_encoder_params, state, action)
@@ -601,7 +595,7 @@ if __name__ == "__main__":
             transitions,
         )
 
-        permutation = jax.random.permutation(experience_key2, len(transitions.extras["state"]))
+        permutation = jax.random.permutation(experience_key2, len(transitions.action))
         transitions = jax.tree_util.tree_map(lambda x: x[permutation], transitions)
 
         # update buffer
@@ -659,22 +653,6 @@ if __name__ == "__main__":
     training_state, env_state, buffer_state = prefill_replay_buffer(
         training_state, env_state, buffer_state, prefill_key
     )
-
-    print(buffer_state)
-
-    from pathlib import Path
-    p = Path("saved/buffer.pkl")
-    """Saves parameters in flax format."""
-    with epath.Path(p).open('wb') as fout:
-        fout.write(pickle.dumps(buffer_state))
-
-    # print(buffer_state)
-    # metrics={}
-    # metrics = evaluator.run_evaluation(training_state, metrics)
-
-    # print(metrics)
-    
-    exit()
 
     training_walltime = 0
     print('starting training....')

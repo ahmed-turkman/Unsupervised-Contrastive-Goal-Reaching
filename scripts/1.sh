@@ -29,4 +29,4 @@ conda activate jax-gcrl
 
 cd /home/rg9360/exploration
 
-python train_crl_latent_actor_kde.py --wandb_group vf_min --total_env_steps 300000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint
+python train_crl_latent_actor_kde.py --wandb_group true_l2_kde --total_env_steps 300000000 --batch_size 1024 --env-id ${e} --seed ${s} --track --wandb-dir ${d} --wandb-mode offline --checkpoint

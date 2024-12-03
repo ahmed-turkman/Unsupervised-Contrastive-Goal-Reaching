@@ -130,19 +130,17 @@ class TrajectoryUniformSamplingQueue():
 
         probs = probs * jnp.equal(single_trajectories, single_trajectories.T) + jnp.eye(seq_len) * 1e-5
         goal_index = jax.random.categorical(sample_key, jnp.log(probs))
-        goal = jnp.take(transition.observation, goal_index[:-1], axis=0)[:, goal_start_idx : goal_end_idx] # the last goal_index cannot be considered as there is no future.  
-
+        goal_obs = jnp.take(transition.observation, goal_index[:-1], axis=0) # the last goal_index cannot be considered as there is no future.  
+        goal_action = jnp.take(transition.action, goal_index[:-1], axis=0)
         state = transition.observation[:-1, : obs_dim]
-        commanded_goal = transition.observation[:-1, obs_dim:]
-        # new_obs = jnp.concatenate([state, goal], axis=1)
 
         extras = {
             "state_extras": {
                 "seed": jnp.squeeze(transition.extras["state_extras"]["seed"][:-1]),
             },
             "state": state,
-            "goal": goal,
-            "commanded_goal": commanded_goal,
+            "goal_obs": goal_obs,
+            "goal_action": goal_action,
         }
 
         return transition._replace(
