@@ -244,40 +244,7 @@ if __name__ == "__main__":
         args.obs_dim = 23
         args.goal_start_idx = 10
         args.goal_end_idx = 16
-    
-    elif args.env_id == "arm_reach":
-        from envs.manipulation.arm_reach import ArmReach
 
-        env=ArmReach(backend="mjx")
-
-        args.obs_dim = 13
-        args.goal_start_idx = 7
-        args.goal_end_idx = 10
-
-        args.episode_length = 50
-    
-    elif args.env_id == "arm_push_hard":
-        from envs.manipulation.arm_push_hard import ArmPushHard
-
-        env=ArmPushHard(backend="mjx")
-
-        args.obs_dim = 17
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-        
-        args.episode_length = 80
-
-    elif args.env_id == "arm_binpick_hard":
-        from envs.manipulation.arm_binpick_hard import ArmBinpickHard
-
-        env=ArmBinpickHard(backend="mjx")
-
-        args.obs_dim = 17
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-        
-        args.episode_length = 80
-        
     else:
         raise NotImplementedError
     
@@ -307,6 +274,7 @@ if __name__ == "__main__":
     )
 
     # Critic
+    action_mask = jnp.asarray(np.ones([1, action_size]), dtype=jnp.float32)
     sa_encoder = SA_encoder(rep_size=args.rep_size)
     sa_encoder_params = sa_encoder.init(sa_key, np.ones([1, args.obs_dim]), np.ones([1, action_size]))
     g_encoder = G_encoder(rep_size=args.rep_size)
@@ -314,7 +282,7 @@ if __name__ == "__main__":
 
     critic_state = TrainState.create(
         apply_fn=None,
-        params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params},
+        params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params, "action_mask": action_mask},
         tx=optax.adam(learning_rate=args.critic_lr),
     )
 
@@ -449,7 +417,7 @@ if __name__ == "__main__":
     def update_actor_and_alpha(transitions, training_state, key):
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
             state = transitions.extras["state"]
-            goal = transitions.extras["goal"]
+            goal = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx]
             sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(critic_params["sa_encoder"]), jax.lax.stop_gradient(critic_params["g_encoder"])
             
             g_repr = g_encoder.apply(g_encoder_params, goal)
@@ -494,23 +462,26 @@ if __name__ == "__main__":
     @jax.jit
     def update_critic(transitions, training_state, key):
         def critic_loss(critic_params, transitions, key):
-            sa_encoder_params, g_encoder_params = critic_params["sa_encoder"], critic_params["g_encoder"]
+            sa_encoder_params, g_encoder_params, action_mask = critic_params["sa_encoder"], critic_params["g_encoder"], critic_params["action_mask"]
             
             state = transitions.extras["state"]
             action = transitions.action
-            goal = transitions.extras["goal"]
+            goal = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx]
             
+            s_repr = sa_encoder.apply(sa_encoder_params, state, action * action_mask)
             sa_repr = sa_encoder.apply(sa_encoder_params, state, action)
             g_repr = g_encoder.apply(g_encoder_params, goal)
             
             # InfoNCE
             logits = -jnp.sqrt(jnp.sum((sa_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1)) #shape = BxB
 
-            critic_loss = -jnp.mean(jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1))
+            masked_logits = -jnp.sqrt(jnp.sum((s_repr[:, None, :] - g_repr[None, :, :]) ** 2, axis=-1)) #shape = BxB
+
+            critic_loss = -jnp.mean(jnp.diag(logits) - jax.nn.logsumexp(logits, axis=1)) -jnp.mean(jnp.diag(masked_logits) - jax.nn.logsumexp(masked_logits, axis=1))
 
             # logsumexp regularisation
             logsumexp = jax.nn.logsumexp(logits + 1e-6, axis=1)
-            critic_loss += args.logsumexp_penalty_coeff * jnp.mean(logsumexp**2)
+            critic_loss += args.logsumexp_penalty_coeff * ( jnp.mean(logsumexp**2) + jnp.mean(jax.nn.logsumexp(masked_logits + 1e-6, axis=1)**2) )
 
             I = jnp.eye(logits.shape[0])
             correct = jnp.argmax(logits, axis=1) == jnp.argmax(I, axis=1)
@@ -579,7 +550,7 @@ if __name__ == "__main__":
             lambda x: jnp.reshape(x, (-1,) + x.shape[2:], order="F"),
             transitions,
         )
-        permutation = jax.random.permutation(experience_key2, len(transitions.observation))
+        permutation = jax.random.permutation(experience_key2, len(transitions.action))
         transitions = jax.tree_util.tree_map(lambda x: x[permutation], transitions)
         transitions = jax.tree_util.tree_map(
             lambda x: jnp.reshape(x, (-1, args.batch_size) + x.shape[1:]),

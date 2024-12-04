@@ -243,39 +243,6 @@ if __name__ == "__main__":
         args.goal_start_idx = 10
         args.goal_end_idx = 16
     
-    elif args.env_id == "arm_reach":
-        from envs.manipulation.arm_reach import ArmReach
-
-        env=ArmReach(backend="mjx")
-
-        args.obs_dim = 13
-        args.goal_start_idx = 7
-        args.goal_end_idx = 10
-        
-        args.episode_length = 50
-    
-    elif args.env_id == "arm_push_hard":
-        from envs.manipulation.arm_push_hard import ArmPushHard
-
-        env=ArmPushHard(backend="mjx")
-
-        args.obs_dim = 17
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-        
-        args.episode_length = 80
-    
-    elif args.env_id == "arm_binpick_hard":
-        from envs.manipulation.arm_binpick_hard import ArmBinpickHard
-
-        env=ArmBinpickHard(backend="mjx")
-
-        args.obs_dim = 17
-        args.goal_start_idx = 0
-        args.goal_end_idx = 3
-        
-        args.episode_length = 80
-
     else:
         raise NotImplementedError
 
@@ -472,7 +439,6 @@ if __name__ == "__main__":
     def update_actor_and_alpha(transitions, training_state, key):
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
             state = transitions.extras["state"]
-            # goal = transitions.extras["goal"]
             goal = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx]
             sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(critic_params["sa_encoder"]), jax.lax.stop_gradient(critic_params["g_encoder"])
             
