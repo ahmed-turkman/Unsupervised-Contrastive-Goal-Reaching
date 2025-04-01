@@ -36,11 +36,11 @@ class Args:
     torch_deterministic: bool = True
     cuda: bool = True
     track: bool = False
-    wandb_project_name: str = "exploration"
-    wandb_entity: str = 'raj19'
+    wandb_project_name: str = "sampling_goals"
+    wandb_entity: str = 'ahmed-turkman-aims-south-africa'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
-    wandb_group: str = '.'
+    wandb_group: str = 'kde'
     capture_video: bool = False
     checkpoint: bool = False
 
