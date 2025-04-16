@@ -29,12 +29,12 @@ class Args:
     seed: int = 1
     torch_deterministic: bool = True
     cuda: bool = True
-    track: bool = True
+    track: bool = False
     wandb_project_name: str = "sampling_goals"
     wandb_entity: str = 'ahmed-turkman-aims-south-africa'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
-    wandb_group: str = 'hardest_Maze'
+    wandb_group: str = 'hardest_Maze_crl_01'
     capture_video: bool = False
     checkpoint: bool = False
 
@@ -100,9 +100,18 @@ def save_params(path: str, params: Any):
     with epath.Path(path).open('wb') as fout:
         fout.write(pickle.dumps(params))
                    
-if __name__ == "__main__":
-
+# if __name__ == "__main__":
+def run_experiment(seed=1):
     args = tyro.cli(Args)
+    args.seed = seed
+    print('\n\nstarting a new run.............................')
+    print('seed =', args.seed, end='\n\n\n')
+
+    args.env_steps_per_actor_step = args.num_envs * args.unroll_length
+    args.num_prefill_env_steps = args.min_replay_size * args.num_envs
+    args.num_prefill_actor_steps = np.ceil(args.min_replay_size / args.unroll_length)
+    args.num_training_steps_per_epoch = (args.total_env_steps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
+
 
     args.env_steps_per_actor_step = args.num_envs * args.unroll_length
     args.num_prefill_env_steps = args.min_replay_size * args.num_envs
@@ -639,3 +648,16 @@ if __name__ == "__main__":
         params = (training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
         path = f"{save_path}/final.pkl"
         save_params(path, params)
+
+
+
+    if args.track:
+        wandb.finish()
+
+
+
+
+if __name__ == "__main__":
+    seeds = [0, 1, 2]
+    for seed in seeds:
+        run_experiment(seed=seed)

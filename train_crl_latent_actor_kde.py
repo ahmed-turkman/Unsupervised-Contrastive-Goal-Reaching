@@ -33,7 +33,7 @@ class Args:
     seed: int = 1
     torch_deterministic: bool = True
     cuda: bool = True
-    track: bool = True
+    track: bool = False
     wandb_project_name: str = "sampling_goals"
     wandb_entity: str = 'ahmed-turkman-aims-south-africa'
     wandb_mode: str = 'online'
