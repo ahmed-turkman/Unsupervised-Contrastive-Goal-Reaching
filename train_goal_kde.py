@@ -35,17 +35,17 @@ class Args:
     seed: int = 1
     torch_deterministic: bool = True
     cuda: bool = True
-    track: bool = False
+    track: bool = True
     wandb_project_name: str = "sampling_goals"
     wandb_entity: str = 'ahmed-turkman-aims-south-africa'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
-    wandb_group: str = 'kde'
+    wandb_group: str = 'hardest_maze'
     capture_video: bool = False
     checkpoint: bool = False
 
     #environment specific arguments
-    env_id: str = "ant"
+    env_id: str = "ant hardest_maze"
     episode_length: int = 1000
     # to be filled in runtime
     obs_dim: int = 0
@@ -53,7 +53,7 @@ class Args:
     goal_end_idx: int = 0
     
     # Algorithm specific arguments
-    total_env_steps: int = 50000000
+    total_env_steps: int = 250000000
     num_epochs: int = 50
     num_envs: int = 1024
     num_eval_envs: int = 128

@@ -23,23 +23,27 @@ from evaluator import CrlEvaluator
 from buffer import TrajectoryUniformSamplingQueue
 from envs.wrappers import EpisodeWrapper, VmapWrapper, AutoResetWrapper
 
+
+
+
+
 @dataclass
 class Args:
     exp_name: str = os.path.basename(__file__)[: -len(".py")]
     seed: int = 1
     torch_deterministic: bool = True
     cuda: bool = True
-    track: bool = False
+    track: bool = True
     wandb_project_name: str = "sampling_goals"
     wandb_entity: str = 'ahmed-turkman-aims-south-africa'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
-    wandb_group: str = 'crl_kde'
+    wandb_group: str = 'hardest_maze_crl_kde_01'
     capture_video: bool = False
     checkpoint: bool = False
 
     #environment specific arguments
-    env_id: str = "ant"
+    env_id: str = "ant hardest_maze"
     episode_length: int = 1000
     # to be filled in runtime
     obs_dim: int = 0
@@ -47,7 +51,7 @@ class Args:
     goal_end_idx: int = 0
     
     # Algorithm specific arguments
-    total_env_steps: int = 50000000
+    total_env_steps: int = 250000000
     num_epochs: int = 50
     num_envs: int = 1024
     num_eval_envs: int = 128
@@ -100,9 +104,12 @@ def save_params(path: str, params: Any):
     with epath.Path(path).open('wb') as fout:
         fout.write(pickle.dumps(params))
                    
-if __name__ == "__main__":
-
+# if __name__ == "__main__":
+def run_experiment(seed=1):
     args = tyro.cli(Args)
+    args.seed = seed
+    print('\n\nstarting a new run.............................')
+    print('seed =', args.seed, end='\n\n\n')
 
     args.env_steps_per_actor_step = args.num_envs * args.unroll_length
     args.num_prefill_env_steps = args.min_replay_size * args.num_envs
@@ -132,6 +139,7 @@ if __name__ == "__main__":
             wandb_osh.set_log_level("ERROR")
             trigger_sync = TriggerWandbSyncHook()
         
+
     if args.checkpoint:
         from pathlib import Path
         save_path = Path(args.wandb_dir) / Path(run_name)
@@ -665,3 +673,14 @@ if __name__ == "__main__":
         params = (training_state.alpha_state.params, training_state.actor_state.params, training_state.critic_state.params)
         path = f"{save_path}/final.pkl"
         save_params(path, params)
+    
+    if args.track:
+        wandb.finish()
+
+
+
+
+if __name__ == "__main__":
+    seeds = [0, 1, 2]
+    for seed in seeds:
+        run_experiment(seed=seed)
