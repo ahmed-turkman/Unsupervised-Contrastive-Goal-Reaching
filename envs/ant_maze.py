@@ -146,7 +146,8 @@ def make_maze(maze_layout_name, maze_size_scaling):
     if maze_layout_name == "u_maze":
         maze_layout = U_MAZE
         maze_eval_layouts = {'easy': U_MAZE_EASY_EVAL, 'hard': U_MAZE_HARD_EVAL}
-    elif maze_layout_name == "u_maze_sg": # What does this layout represent? Why it has the same layout as evaluation?
+    # sg: single goal from "single goal is all you need" paper
+    elif maze_layout_name == "u_maze_sg": # QUESTION: What does this layout represent? Why it has the same layout as evaluation?
         maze_layout = U_MAZE_HARD_EVAL
         maze_eval_layouts = {'easy': U_MAZE_EASY_EVAL, 'hard': U_MAZE_HARD_EVAL}
     elif maze_layout_name == "big_maze":
@@ -539,7 +540,7 @@ class AntMaze(PipelineEnv):
             #        • q[7:-2] = all joint angles  
             #        • q[-2:]  = the target’s (x,y) coordinates (we’ve hijacked these slots)
         qpos = pipeline_state.q[:-2]
-        
+        # Check the Mujoco documentation
         # Likewise, get all generalized velocities except target‑velocity slots
         #    – pipeline_state.qd has the same layout: root lin+ang vel, joint vel, then 2 target vel entries
         qvel = pipeline_state.qd[:-2]
