@@ -461,7 +461,8 @@ class AntMaze(PipelineEnv):
         # Advance the physics simulation by one step (possibly multiple sub‑frames)
         pipeline_state = self.pipeline_step(pipeline_state0, action)
 
-        # Question: What does seed exactly represent? where do we keep track of the number of steps?
+        # Question: What does seed exactly represent? 
+        # QUESTION: Where do we keep track of the number of steps? ANSWER: in EpisodeWrapper class
         # Update auxiliary 'seed' counter in state.info (if using 'steps' elsewhere)
         if "steps" in state.info.keys():
             # Only increment when state.info["steps"] is zero, otherwise keep the same

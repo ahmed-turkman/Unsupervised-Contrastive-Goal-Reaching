@@ -111,7 +111,7 @@ def run_experiment(seed=1):
     print('\n\nstarting a new run.............................')
     print('seed =', args.seed, end='\n\n\n')
 
-    args.env_steps_per_actor_step = args.num_envs * args.unroll_length
+    args.env_steps_per_actor_step = args.num_envs * args.unroll_length # Why is that?
     args.num_prefill_env_steps = args.min_replay_size * args.num_envs
     args.num_prefill_actor_steps = np.ceil(args.min_replay_size / args.unroll_length)
     args.num_training_steps_per_epoch = (args.total_env_steps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
