@@ -240,7 +240,7 @@ def random_target_fn(possible_goals, rng: jax.Array) -> Tuple[jax.Array, jax.Arr
         A tuple (new_rng, target), where
           new_rng is the (unchanged) PRNG key,
           target is a 1-D jax.Array of length D (e.g. [x, y]).
-    """"
+    """
     
     # jax.random.randint(key, shape, minval, maxval) draws integers uniformly from [minval, maxval).
     idx = jax.random.randint(rng, (1,), 0, len(possible_goals))

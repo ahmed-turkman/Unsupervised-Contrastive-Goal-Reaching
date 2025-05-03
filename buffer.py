@@ -31,7 +31,7 @@ class ReplayBufferState:
   """
   data: jnp.ndarray
   insert_position: jnp.ndarray
-  sample_position: jnp.ndarray # QUESTION: I couln't find a scenario where this index gets bigger than zero. Isn't it always zero? What is the purpose of this variable?
+  sample_position: jnp.ndarray # QUESTION: I can't see a scenario where this index gets bigger than zero. Isn't it always zero? What is the purpose of this variable?
   key: PRNGKey
 
 
@@ -358,7 +358,7 @@ class TrajectoryUniformSamplingQueue():
         # Get the length of the input trajectory sequence
         # transition.observation shape is assumed: (seq_len, original_obs_dim)
         # Because it's vmaped transition.obs.shape is of shape (episode_len, obs_dim)
-        seq_len = transition.observation.shape[0]v
+        seq_len = transition.observation.shape[0]
         # Create indices [0, 1, ..., seq_len-1]
         arrangement = jnp.arange(seq_len)
         # Create a mask indicating future steps: `is_future_mask[i, j] = 1.0` if j > i, else 0.0

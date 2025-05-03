@@ -1,180 +1,234 @@
 import os
 import jax
-import flax
-import tyro
+import flax  # Neural network library for JAX. Used here for defining models and TrainState.
+import tyro  # Library for creating command-line interfaces from type-annotated Python functions/classes.
 import time
-import optax
-import wandb
-import pickle
-import random
-import wandb_osh
-import numpy as np
+import optax  # Optimization library for JAX, used for defining optimizers (e.g., Adam).
+import wandb  # Weights & Biases library for experiment tracking and visualization.
+import pickle  # Used for serializing and de-serializing Python objects (saving/loading parameters).
+import random  # Standard Python library for generating random numbers (used for seeding).
+import wandb_osh  # Weights & Biases Offline Sync Hook - potentially for syncing offline runs.
+import numpy as np  # Standard NumPy library, often used for initial setup before converting to JAX arrays.
 import jax.numpy as jnp
-import flax.linen as nn
+import flax.linen as nn  # Flax's module system for building neural networks layer by layer.
 
-from etils import epath
-from dataclasses import dataclass
-from typing import NamedTuple, Any
-from wandb_osh.hooks import TriggerWandbSyncHook
-from flax.training.train_state import TrainState
+from etils import epath   # Utility library (part of TFDS) for handling file paths in a cross-platform way.
+from dataclasses import dataclass  # Standard Python library for creating simple data classes (like Args).
+from typing import NamedTuple, Any  # For defining structured data types (Transition) and general type hints.
+from wandb_osh.hooks import TriggerWandbSyncHook  # Specific hook from wandb_osh for offline syncing.
+from flax.training.train_state import TrainState  # Flax utility class to bundle model parameters, apply function, and optimizer state.
+# Note: variance_scaling is imported but not directly used in this snippet. It's likely used within models.py.
 from flax.linen.initializers import variance_scaling
 
-from evaluator import CrlEvaluator
-from buffer import TrajectoryUniformSamplingQueue
-from envs.wrappers import EpisodeWrapper, VmapWrapper, AutoResetWrapper
+from evaluator import CrlEvaluator  # Class for running evaluation episodes.
+from buffer import TrajectoryUniformSamplingQueue  # Custom replay buffer implementation.
+from envs.wrappers import EpisodeWrapper, VmapWrapper, AutoResetWrapper  # Wrappers to modify environment behavior (e.g., episode length, vectorization, auto-reset).
 
 
 
 
+# === Configuration & Setup ===
 
-@dataclass
+@dataclass  # Decorator to automatically generate __init__, __repr__, etc. for this class.
 class Args:
-    exp_name: str = os.path.basename(__file__)[: -len(".py")]
-    seed: int = 1
-    torch_deterministic: bool = True
-    cuda: bool = True
-    track: bool = False
-    wandb_project_name: str = "sampling_goals"
-    wandb_entity: str = 'ahmed-turkman-aims-south-africa'
-    wandb_mode: str = 'online'
-    wandb_dir: str = '.'
-    wandb_group: str = 'hardest_maze_crl_kde_01'
-    capture_video: bool = False
-    checkpoint: bool = False
+    """
+    Dataclass holding all configuration options and hyperparameters for the training run.
+    These arguments can be set via the command line using `tyro`.
+    """
+    # --- Experiment Setup ---
+    exp_name: str = os.path.basename(__file__)[: -len(".py")] # Experiment name, defaults to the script's filename without '.py'.
+    seed: int = 1 # Random seed for reproducibility
+    torch_deterministic: bool = True # Flag related to PyTorch determinism (might be legacy or unused in pure JAX).
+    cuda: bool = True # Flag indicating if CUDA (GPU) is intended to be used (JAX handles device placement). QUESTION: What will happen if there is no GPU available? What is the purpose of this variable?
+    track: bool = False # Whether to enable experiment tracking with Weights & Biases.
+    wandb_project_name: str = "sampling_goals" # Name of the WandB project.
+    wandb_entity: str = 'ahmed-turkman-aims-south-africa' # WandB username or team name.
+    wandb_mode: str = 'online' # WandB mode: 'online', 'offline', or 'disabled'.
+    wandb_dir: str = '.'       # Directory where WandB logs are stored.
+    wandb_group: str = 'hardest_maze_crl_kde_01' # WandB group name to organize runs.
+    capture_video: bool = False     # Flag to enable video recording of evaluation episodes (likely requires additional setup).
+    checkpoint: bool = False    # Whether to save model checkpoints during training.
 
     #environment specific arguments
-    env_id: str = "ant hardest_maze"
-    episode_length: int = 1000
-    # to be filled in runtime
-    obs_dim: int = 0
-    goal_start_idx: int = 0
-    goal_end_idx: int = 0
+    env_id: str = "ant hardest_maze" # Identifier for the environment to be used (e.g., "ant", "ant_maze u_maze").
+    episode_length: int = 1000 # Maximum number of steps per episode.
+    # to be filled in runtime QUESTION: How?
+    obs_dim: int = 0 # Dimensionality of the core state observation (excluding goal). To be filled later. QUESTION: Why are we tracking this? Why is it an argument / hyperparameter?
+    goal_start_idx: int = 0 # Start index of the goal portion within the full observation vector. To be filled later.
+    goal_end_idx: int = 0 # End index (exclusive) of the goal portion within the full observation vector. To be filled later.
     
     # Algorithm specific arguments
-    total_env_steps: int = 250000000
-    num_epochs: int = 50
-    num_envs: int = 1024
-    num_eval_envs: int = 128
-    actor_lr: float = 3e-4
-    critic_lr: float = 3e-4
-    alpha_lr: float = 3e-4
-    batch_size: int = 256
-    rep_size: int = 64
-    gamma: float = 0.99
-    logsumexp_penalty_coeff: float = 0.1
-    small_networks: bool = False
+    total_env_steps: int = 25000000 # Total number of environment interactions for the entire training run.
+    num_epochs: int = 50 # Number of training epochs. Each epoch consists of multiple training steps and an evaluation phase.
+    num_envs: int = 1024 # Number of parallel environments to run for data collection.
+    num_eval_envs: int = 128 # Number of parallel environments to run for evaluation.
+    actor_lr: float = 3e-4 # Learning rate for the actor network optimizer.
+    critic_lr: float = 3e-4 # Learning rate for the critic network optimizer.
+    alpha_lr: float = 3e-4 # Learning rate for the SAC entropy coefficient (alpha) optimizer.
+    batch_size: int = 256  # Batch size for SGD updates. Note: This is the batch size per SGD step, the buffer sampling might be larger. NOTE: Need to get deeper into this.
+    rep_size: int = 64  # Dimensionality of the latent representation space for states, actions, and goals.
+    gamma: float = 0.99 # Discount factor for future rewards in HER goal relabeling.
+    logsumexp_penalty_coeff: float = 0.1 # Coefficient for the LogSumExp regularization term in the critic loss (to prevent representation collapse). NOTE: Need to come to this point again.
+    small_networks: bool = True # Flag to use smaller network architectures (defined in models.py).
 
-    max_replay_size: int = 10000
-    min_replay_size: int = 1000
+    # --- Replay Buffer Arguments ---
+    max_replay_size: int = 10000 # Maximum number of *trajectories* (sequences) the replay buffer can hold.
+    min_replay_size: int = 1000  # Minimum number of *trajectories* required in the buffer before starting training.
     
-    unroll_length: int  = 62
+    unroll_length: int  = 62 # Length of the trajectory sequences collected in each `actor_step` and stored in the buffer.
+
 
     # to be filled in runtime
-    env_steps_per_actor_step : int = 0
+    # These are calculated based on other arguments after parsing.
+    env_steps_per_actor_step : int = 0 # Calculated: num_envs * unroll_length. How many env steps happen per collection/training cycle.
     """number of env steps per actor step (computed in runtime)"""
-    num_prefill_env_steps : int = 0
+    num_prefill_env_steps : int = 0  # Calculated: min_replay_size * unroll_length * num_envs. Total env steps for prefilling buffer.
     """number of env steps to fill the buffer before starting training (computed in runtime)"""
-    num_prefill_actor_steps : int = 0
+    num_prefill_actor_steps : int = 0 # Calculated: ceil(min_replay_size / unroll_length). How many collection steps for prefilling.
     """number of actor steps to fill the buffer before starting training (computed in runtime)"""
-    num_training_steps_per_epoch : int = 0
+    num_training_steps_per_epoch : int = 0 # Calculated based on total steps, prefill steps, epochs, and steps per actor step.
     """the number of training steps per epoch(computed in runtime)"""
 
-@flax.struct.dataclass
+@flax.struct.dataclass # Makes this class usable in JAX transformations (jit, vmap) and as a Pytree.
 class TrainingState:
     """Contains training state for the learner"""
-    env_steps: jnp.ndarray
-    gradient_steps: jnp.ndarray
-    actor_state: TrainState
-    critic_state: TrainState
-    alpha_state: TrainState
+    env_steps: jnp.ndarray # Counter for the total number of environment steps taken.
+    gradient_steps: jnp.ndarray # Counter for the total number of gradient update steps performed.
+    actor_state: TrainState # Flax TrainState holding the actor's parameters and optimizer state.
+    critic_state: TrainState # Flax TrainState holding the critic's (SA-encoder, G-encoder) parameters and optimizer state.
+    alpha_state: TrainState  # Flax TrainState holding the SAC log_alpha parameter and its optimizer state.
 
 class Transition(NamedTuple):
-    """Container for a transition"""
-    observation: jnp.ndarray
-    action: jnp.ndarray
-    extras: jnp.ndarray = ()  
+    """
+    A container for storing a single step transition data collected from the environment.
+    Used as the structure for data samples in the replay buffer.
+    """
+    observation: jnp.ndarray # Observation from the environment at time t.
+    action: jnp.ndarray # Action taken at time t.
+    extras: jnp.ndarray = () # A tuple or dictionary to hold any additional data (like RNG seeds used for HER).
+
+# === Utility Functions ===
 
 def load_params(path: str):
-    with epath.Path(path).open('rb') as fin:
-        buf = fin.read()
-    return pickle.loads(buf)
+    """Loads parameters saved in pickle format from the specified path."""
+    with epath.Path(path).open('rb') as fin: # Use epath for robust path handling.
+        buf = fin.read() # Read the binary data.
+    return pickle.loads(buf) # Deserialize the data using pickle.
 
 def save_params(path: str, params: Any):
+    """Saves parameters in pickle format to the specified path."""
     """Saves parameters in flax format."""
-    with epath.Path(path).open('wb') as fout:
-        fout.write(pickle.dumps(params))
-                   
+    with epath.Path(path).open('wb') as fout: # Use epath for robust path handling.
+        fout.write(pickle.dumps(params)) # Serialize the parameters using pickle and write to file.
+
+# === Main Execution Block ===
 # if __name__ == "__main__":
 def run_experiment(seed=1):
+
+    # --- Argument Parsing & Calculation ---
+    # Parse command-line arguments using `tyro`, populating the `Args` dataclass.
     args = tyro.cli(Args)
     args.seed = seed
     print('\n\nstarting a new run.............................')
     print('seed =', args.seed, end='\n\n\n')
 
-    args.env_steps_per_actor_step = args.num_envs * args.unroll_length # Why is that?
+    # Calculate derived arguments based on the parsed command-line/default arguments.
+    # Total environment steps collected in one multi-environment parallel step.
+    args.env_steps_per_actor_step = args.num_envs * args.unroll_length
+    # Total environment steps needed to initially fill the replay buffer to its minimum required size.
+    # NOTE: This calculation seems slightly off, usually prefill steps depend on unroll_length too.
+    # A more common calculation would be: args.min_replay_size * args.unroll_length * args.num_envs
     args.num_prefill_env_steps = args.min_replay_size * args.num_envs
-    args.num_prefill_actor_steps = np.ceil(args.min_replay_size / args.unroll_length)
+    # Number of *parallel actor steps* (data collection steps) required to prefill the buffer.
+    args.num_prefill_actor_steps = np.ceil(args.min_replay_size / args.unroll_length) # Uses ceil to ensure at least min_replay_size steps are collected.
+    # Number of training steps (SGD updates batches) to perform within each epoch.
+    # Calculated by taking total steps, subtracting prefill, dividing by steps per epoch.
     args.num_training_steps_per_epoch = (args.total_env_steps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
 
+    # --- Run Setup (Naming, Tracking, Checkpointing) ---
+    # Create a unique name for this training run, incorporating environment, script name, seed, and timestamp.
     run_name = f"{args.env_id}__{args.exp_name}__{args.seed}__{int(time.time())}"
 
+    # Initialize Weights & Biases if tracking is enabled.
     if args.track:
 
+        # Set a default WandB group name if none is provided.
         if args.wandb_group ==  '.':
             args.wandb_group = 'normal'
             
+        # Initialize the WandB run.
         wandb.init(
-            project=args.wandb_project_name,
-            entity=args.wandb_entity,
-            mode=args.wandb_mode,
-            group=args.wandb_group,
-            dir=args.wandb_dir,
-            config=vars(args),
-            name=run_name,
-            monitor_gym=True,
-            save_code=True,
+            project=args.wandb_project_name, # Project name on WandB.
+            entity=args.wandb_entity,        # User/team entity on WandB.
+            mode=args.wandb_mode,            # 'online', 'offline', or 'disabled'.
+            group=args.wandb_group,          # Group name for organizing runs.
+            dir=args.wandb_dir,              # Local directory for WandB logs.
+            config=vars(args),               # Log all hyperparameters from the Args dataclass.
+            name=run_name,                   # Assign the unique run name.
+            monitor_gym=True,                # Enable automatic WandB logging for Gym environments (if applicable).
+            save_code=True,                  # Save the main script code to WandB.
         )
 
+        # Configure WandB Offline Sync Hook if running in offline mode.
         if args.wandb_mode == 'offline':
-            wandb_osh.set_log_level("ERROR")
-            trigger_sync = TriggerWandbSyncHook()
-        
+            wandb_osh.set_log_level("ERROR") # Set log level for the offline sync hook.
+            trigger_sync = TriggerWandbSyncHook() # Create a hook to trigger synchronization later.
 
+
+    # Create a directory for saving model checkpoints if checkpointing is enabled.
     if args.checkpoint:
-        from pathlib import Path
+        from pathlib import Path # Use pathlib for cleaner path manipulation.
+        # Define the path relative to the WandB directory and run name.
         save_path = Path(args.wandb_dir) / Path(run_name)
+        # Create the directory.
         os.mkdir(path=save_path)
 
+    # --- Seeding ---
+    # Seed Python's built-in random number generator.
     random.seed(args.seed)
+    # Seed NumPy's random number generator.
     np.random.seed(args.seed)
+    # Create the master JAX PRNG key using the specified seed.
     key = jax.random.PRNGKey(args.seed)
+    # Split the master key into sub-keys for different components to ensure independence.
     key, buffer_key, env_key, eval_env_key, actor_key, sa_key, g_key = jax.random.split(key, 7)
     
-    # Environment setup  
-    if args.env_id == "ant":
-        from envs.ant import Ant
+    # Environment setup
+    # Conditionally import and initialize the environment based on the `env_id` argument.
+    if args.env_id == "ant": 
+        from envs.ant import Ant # Import the Ant environment class.
+        # Initialize the Ant environment.
         env = Ant(
-            backend="spring",
-            exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=False,
+            backend="spring", # Specify the physics backend (e.g., "spring", "mjx").
+            exclude_current_positions_from_observation=False, # Whether to include root body xy position in obs.
+            terminate_when_unhealthy=False, # Whether episodes end if the ant falls over. Set to False for exploration tasks.
         )
-
-        args.obs_dim = 29
-        args.goal_start_idx = 0
-        args.goal_end_idx = 2
+        # Set environment-specific dimensions based on the known Ant structure.
+        args.obs_dim = 29       # Dimensionality of the non-goal part of the observation.
+        args.goal_start_idx = 0 # Index where goal information starts in the observation (here, it's part of the main obs).
+        args.goal_end_idx = 2   # Index where goal information ends (exclusive). Assumes goal is the first 2 elements (xy position).
 
     elif "maze" in args.env_id and "ant" in args.env_id:
-        from envs.ant_maze import AntMaze
+        from envs.ant_maze import AntMaze # Import the AntMaze environment class.
+        # Initialize the AntMaze environment.
         env = AntMaze(
-            backend="spring",
-            exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=False,
-            maze_layout_name=args.env_id[4:]
+            backend="spring", # Physics backend.
+            exclude_current_positions_from_observation=False, # Include root xy in obs.
+            terminate_when_unhealthy=False, # Don't terminate if unhealthy (important for maze tasks).
+            maze_layout_name=args.env_id[4:] # Extract maze layout name (e.g., "u_maze") from the env_id string.
         )
+        # Set environment-specific dimensions.
+        args.obs_dim = 29       # Ant's base observation dimension.
+        args.goal_start_idx = 0 # Index where goal information *relative to the goal part of the observation* starts.
+        args.goal_end_idx = 2   # Index where goal information *relative to the goal part of the observation* ends.
+                                # Goal information (xy) seems appended later or handled differently in wrappers.
+                                 # Let's re-evaluate this comment based on the wrapper code later.
+                                 # The AntMaze._get_obs concatenates target_pos at the end.
+                                 # So these indices seem incorrect based on ant_maze.py
+                                 # It should likely be args.obs_dim = 29, goal_start_idx = 29, goal_end_idx = 31
 
-        args.obs_dim = 29
-        args.goal_start_idx = 0
-        args.goal_end_idx = 2
+
+    # ... (Code for other env_ids would follow a similar pattern) ...
 
     elif args.env_id == "ant_push":
         from envs.ant_push import AntPush
@@ -254,13 +308,26 @@ def run_experiment(seed=1):
     else:
         raise NotImplementedError
 
+# --- Environment Wrapping ---
+    # Apply wrappers to the base environment to add functionality.
+    # EpisodeWrapper: Limits episode length and potentially handles action repeats.
     env = EpisodeWrapper(env, args.episode_length, action_repeat=1)
+    # VmapWrapper: Vectorizes the environment, enabling simultaneous execution of multiple instances (`args.num_envs`).
+    # This modifies env.reset and env.step to expect/return batched states, actions, keys, etc.
     env = VmapWrapper(env)
+    # AutoResetWrapper: Automatically resets individual environments within the vectorized batch when they reach a 'done' state.
     env = AutoResetWrapper(env)
 
-    obs_size = env.observation_size
-    action_size = env.action_size
+    # --- Environment Properties and JIT Compilation ---
+    # Get the observation and action sizes from the (wrapped) environment.
+    # These methods are likely provided by the VmapWrapper or one of the base env classes.
+    obs_size = env.observation_size # Total size of the observation vector (including state and goal).
+    action_size = env.action_size   # Dimensionality of the action space.
+    # Create an array of JAX PRNG keys, one for each parallel environment instance.
     env_keys = jax.random.split(env_key, args.num_envs)
+
+    # JIT (Just-In-Time) compile the environment's step and reset functions for significant speedup.
+    # JAX compiles these functions to highly optimized machine code (XLA) the first time they are called.
     env.step = jax.jit(env.step)
     env.reset = jax.jit(env.reset)
     env_state = env.reset(env_keys)
@@ -346,6 +413,7 @@ def run_experiment(seed=1):
         """Function to collect data during evaluation. Used in evaluator.py"""
 
         obs = env_state.obs
+        print('envs_state.obs.shape:', obs.shape)
         state = obs[:, :args.obs_dim]
         goal = obs[:, args.obs_dim:]
         g_repr = g_encoder.apply(training_state.critic_state.params["g_encoder"], goal)
