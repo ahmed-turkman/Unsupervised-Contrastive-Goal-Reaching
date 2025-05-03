@@ -10,6 +10,7 @@ from jax import flatten_util
 # Import the PRNGKey type hint from brax for clarity. (need to be understood further)
 from brax.training.types import PRNGKey
 
+
 # Defines the state of the replay buffer using a Flax struct.
 # Flax structs are dataclasses compatible with JAX transformations (jit, vmap, etc.)
 # and are generally immutable.
@@ -32,6 +33,7 @@ class ReplayBufferState:
   insert_position: jnp.ndarray
   sample_position: jnp.ndarray # QUESTION: I couln't find a scenario where this index gets bigger than zero. Isn't it always zero? What is the purpose of this variable?
   key: PRNGKey
+
 
 class TrajectoryUniformSamplingQueue():
     """A replay buffer that stores transitions and samples sequences uniformly.
@@ -91,6 +93,7 @@ class TrajectoryUniformSamplingQueue():
         self.num_envs = num_envs
         self.sequence_length = sequence_length # Length of sequences returned by sample()
 
+
     def init(self, key):
         """Initializes the state of the replay buffer.
 
@@ -111,6 +114,7 @@ class TrajectoryUniformSamplingQueue():
             # Store the initial random key.
             key=key,
         )
+
 
     def insert(self, buffer_state, samples):
         """Inserts a batch of data samples into the buffer.
@@ -195,6 +199,7 @@ class TrajectoryUniformSamplingQueue():
             sample_position=sample_position,
             # key remains the same as insertion is deterministic
         )
+
 
     def sample(self, buffer_state):
         # QUESTION: What happens in the case of finished / terminated envs?
@@ -308,6 +313,7 @@ class TrajectoryUniformSamplingQueue():
         # Return the new buffer state (with updated key) and the sampled transitions.
         return buffer_state.replace(key=key), transitions
 
+    
     # Mark as a static method because it doesn't depend on the buffer instance's state (self). WHAT DOES THIS MEAN?
     @staticmethod
     # NOTE: I NEED TO UNDERSTAND THIS
@@ -439,6 +445,7 @@ class TrajectoryUniformSamplingQueue():
             extras=extras,
         )
     
+
     def size(self, buffer_state):
         """Calculates the current number of valid data points stored in the buffer.
 
