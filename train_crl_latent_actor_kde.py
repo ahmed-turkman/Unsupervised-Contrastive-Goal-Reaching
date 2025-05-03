@@ -412,7 +412,7 @@ def run_experiment(seed=1):
     def deterministic_actor_step(training_state, env, env_state, extra_fields):
         """Function to collect data during evaluation. Used in evaluator.py"""
 
-        obs = env_state.obs
+        obs = env_state.obs # QUESTION: What is the difference between calling env_state.obs and calling env._get_obs()
         print('envs_state.obs.shape:', obs.shape)
         state = obs[:, :args.obs_dim]
         goal = obs[:, args.obs_dim:]
