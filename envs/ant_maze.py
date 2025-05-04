@@ -550,7 +550,7 @@ class AntMaze(PipelineEnv):
         #    – pipeline_state.x.pos has shape (n_bodies, 3)
         #    – We arranged in our XML that the very last body is a free‑floating “target”  
         #    – x.pos[-1] is its (x,y,z), so [:2] picks out only the x,y we care about
-        target_pos = pipeline_state.x.pos[-1][:2]
+        target_pos = pipeline_state.x.pos[-1][:2] # QUESTION: Why are we using this value for the target instead of the last two entries of qpos?
 
         # qpos[0:2] are the ant’s world x,y; slicing them away makes obs translation‑invariant
         if self._exclude_current_positions_from_observation:

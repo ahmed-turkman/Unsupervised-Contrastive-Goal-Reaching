@@ -321,7 +321,7 @@ def run_experiment(seed=1):
     # --- Environment Properties and JIT Compilation ---
     # Get the observation and action sizes from the (wrapped) environment.
     # These methods are likely provided by the VmapWrapper or one of the base env classes.
-    obs_size = env.observation_size # Total size of the observation vector (including state and goal).
+    obs_size = env.observation_size # Total size of the observation vector (including state and goal). [ANSWERED: one fo them is the full observation size] QUESTION: Why are we creating this varialbe if we already have args.obs_dim? or vice versa: Why did we create args.obs_dim?
     action_size = env.action_size   # Dimensionality of the action space.
     # Create an array of JAX PRNG keys, one for each parallel environment instance.
     env_keys = jax.random.split(env_key, args.num_envs)
