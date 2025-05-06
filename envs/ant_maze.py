@@ -555,7 +555,7 @@ class AntMaze(PipelineEnv):
             success=success,
             success_easy=success_easy,
         )
-        state.info.update(info)
+        # state.info.update(info)
         
         # Return a new State with updated physics, observation, reward, and done flag
         return state.replace(
