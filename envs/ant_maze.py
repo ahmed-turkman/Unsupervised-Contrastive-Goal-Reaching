@@ -264,6 +264,7 @@ class AntMaze(PipelineEnv):
         contact_force_range=(-1.0, 1.0),
         reset_noise_scale=0.1,
         exclude_current_positions_from_observation=False,
+        full_goal_space=False,
         
         # A backend in Brax selects which physics pipeline you use to simulate rigid‑body dynamics.
         # So by passing backend="spring" (or "generalized", "positional", or "mjx"), you pick one of four distinct solvers
@@ -333,6 +334,9 @@ class AntMaze(PipelineEnv):
         self._exclude_current_positions_from_observation = (
             exclude_current_positions_from_observation
         )
+        self.full_goal_space = full_goal_space
+        # self.goal_qpos = None # Will be changed later if full_goal_space is True
+        # self.goal_tail = None
 
         if self._use_contact_forces:
             raise NotImplementedError("use_contact_forces not implemented.")
@@ -373,6 +377,15 @@ class AntMaze(PipelineEnv):
         # Zero out the corresponding velocity entries so the goal doesn’t “drift”
         qd = qd.at[-2:].set(0)
 
+        if self.full_goal_space:
+            # # q is 17-dimensional. The first two entries are the ant’s position, while the last two entries are the target's position. We are intersted in the rest of the 13 entries.
+            # self.goal_qpos = q[2:-2] # Unlike Numpy, this creates a copy by default.
+            # print('self.goal_qpos.shape:', self.goal_qpos.shape)
+
+            goal_qpos = q[2:-2]
+            goal_qvel = jnp.zeros(14)
+            goal_tail = jnp.concatenate([goal_qpos, goal_qvel])
+
         # Initialize Brax’s physics pipeline state with our perturbed q and qd
         pipeline_state = self.pipeline_init(q, qd)
         
@@ -400,6 +413,8 @@ class AntMaze(PipelineEnv):
         # Initialize auxiliary metadata for this new episode.
         # We’ll use 'seed' as a simple counter for how many steps have occurred
         info = {"seed": 0}
+        if self.full_goal_space:
+            info['goal_tail'] = goal_tail
         
         # Build the core Brax State object, which holds:
         #  - pipeline_state: the low‑level physics state from pipeline_init()
@@ -428,6 +443,15 @@ class AntMaze(PipelineEnv):
         q = q.at[-2:].set(target)
         qd = qd.at[-2:].set(0)
 
+        if self.full_goal_space:
+            # # q is 17-dimensional. The first two entries are the ant’s position, while the last two entries are the target's position. We are intersted in the rest of the 13 entries.
+            # self.goal_qpos = q[2:-2] # Unlike Numpy, this creates a copy by default.
+            # print('self.goal_qpos.shape:', self.goal_qpos.shape)
+
+            goal_qpos = q[2:-2]
+            goal_qvel = jnp.zeros(14)
+            goal_tail = jnp.concatenate([goal_qpos, goal_qvel])
+
         pipeline_state = self.pipeline_init(q, qd)
         obs = self._get_obs(pipeline_state)
 
@@ -448,6 +472,9 @@ class AntMaze(PipelineEnv):
             "success_easy": zero,
         }
         info = {"seed": 0}
+        if self.full_goal_space:
+            info['goal_tail'] = goal_tail
+
         state = State(pipeline_state, obs, reward, done, metrics)
         state.info.update(info)
         return state
@@ -469,7 +496,8 @@ class AntMaze(PipelineEnv):
             seed = state.info["seed"] + jnp.where(state.info["steps"], 0, 1)
         else:
             seed = state.info["seed"]
-        info = {"seed": seed}
+        # info = {"seed": seed}
+        state.info["seed"] = seed
 
         # 4. Compute the root‑link velocity: Δposition / Δtime
         #    Note: self.dt already reflects the total elapsed time for this step.
@@ -502,6 +530,9 @@ class AntMaze(PipelineEnv):
 
         # Distance to goal and binary success indicators
         dist = jnp.linalg.norm(obs[:2] - obs[-2:])
+        # if self.full_goal_space:
+        #     dist = jnp.linalg.norm(obs[:2] - obs[29:31])
+
         success = jnp.array(dist < 0.5, dtype=float)
         success_easy = jnp.array(dist < 2., dtype=float)
         
@@ -555,5 +586,12 @@ class AntMaze(PipelineEnv):
         # qpos[0:2] are the ant’s world x,y; slicing them away makes obs translation‑invariant
         if self._exclude_current_positions_from_observation:
             qpos = qpos[2:]
+        
+        # # translational velocities (3), angular velocities of the torso (3), and angular velocities of the joints (8)
+        # goal_qvel = jnp.zeros(14)
 
+        # if self.full_goal_space:
+        #     # qpos(15) + qvel(14) gives the current observation (29-dimensional vector). target_pos(2) + goal_qpos(13) + goal_qvel(14) gives the goal observation (29-dimensional vector).
+        #     return jnp.concatenate([qpos] + [qvel] + [target_pos] + [self.goal_qpos] + [goal_qvel])
+        
         return jnp.concatenate([qpos] + [qvel] + [target_pos])

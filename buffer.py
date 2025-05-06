@@ -203,7 +203,7 @@ class TrajectoryUniformSamplingQueue():
 
 
     def sample(self, buffer_state):
-        # QUESTION: What happens in the case of finished / terminated envs?
+        # QUESTION: What happens in the case of finished / terminated envs? Redundant question? (same as the question in the top?) 
         """Samples a batch of trajectory sequences from the buffer.
 
         Randomly selects starting points in time for each environment within the

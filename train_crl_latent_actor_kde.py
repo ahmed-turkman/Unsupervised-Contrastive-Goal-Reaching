@@ -56,7 +56,8 @@ class Args:
     obs_dim: int = 0 # Dimensionality of the core state observation (excluding goal). To be filled later. QUESTION: Why are we tracking this? Why is it an argument / hyperparameter?
     goal_start_idx: int = 0 # Start index of the goal portion within the full observation vector. To be filled later.
     goal_end_idx: int = 0 # End index (exclusive) of the goal portion within the full observation vector. To be filled later.
-    
+    full_goal_space: bool = False # Flag indicating whether to use the goal space as the full observation space.
+
     # Algorithm specific arguments
     total_env_steps: int = 25000000 # Total number of environment interactions for the entire training run.
     num_epochs: int = 50 # Number of training epochs. Each epoch consists of multiple training steps and an evaluation phase.
@@ -215,7 +216,8 @@ def run_experiment(seed=1):
             backend="spring", # Physics backend.
             exclude_current_positions_from_observation=False, # Include root xy in obs.
             terminate_when_unhealthy=False, # Don't terminate if unhealthy (important for maze tasks).
-            maze_layout_name=args.env_id[4:] # Extract maze layout name (e.g., "u_maze") from the env_id string.
+            maze_layout_name=args.env_id[4:], # Extract maze layout name (e.g., "u_maze") from the env_id string.
+            full_goal_space=args.full_goal_space, # Whether to use full goal space.
         )
         # Set environment-specific dimensions.
         args.obs_dim = 29       # Ant's base observation dimension.
@@ -226,7 +228,8 @@ def run_experiment(seed=1):
                                  # The AntMaze._get_obs concatenates target_pos at the end.
                                  # So these indices seem incorrect based on ant_maze.py
                                  # It should likely be args.obs_dim = 29, goal_start_idx = 29, goal_end_idx = 31
-
+        if args.full_goal_space:
+            args.goal_end_idx = 29
 
     # ... (Code for other env_ids would follow a similar pattern) ...
 
@@ -493,6 +496,9 @@ def run_experiment(seed=1):
         # state shape: (num_eval_envs, obs_dim)
         state = obs[:, :args.obs_dim]
         goal = obs[:, args.obs_dim:]
+        if args.full_goal_space:
+            # goal = jnp.concatenate([goal, env.goal_tail], axis=-1)
+            goal = jnp.concatenate([goal, env_state.info["goal_tail"]], axis=-1)
 
 
         # Encode the goal observation into its latent representation using the G-encoder.
@@ -616,6 +622,10 @@ def run_experiment(seed=1):
             obs = env_state.obs
             state = obs[:, :args.obs_dim]
             goal = obs[:, args.obs_dim:]
+            if args.full_goal_space:
+                # goal = jnp.concatenate([goal, env.goal_tail], axis=1) # env is not passed to this function
+                goal = jnp.concatenate([goal, env_state.info["goal_tail"]], axis=-1)
+
             g_repr = g_encoder.apply(training_state.critic_state.params["g_encoder"], goal)
             means, log_stds = actor.apply(training_state.actor_state.params, state, g_repr)
             stds = jnp.exp(log_stds)
