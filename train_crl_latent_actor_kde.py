@@ -330,47 +330,87 @@ def run_experiment(seed=1):
     # JAX compiles these functions to highly optimized machine code (XLA) the first time they are called.
     env.step = jax.jit(env.step)
     env.reset = jax.jit(env.reset)
+
+    # --- Initial Environment State ---
+    # Perform the initial reset of all parallel environments using the generated keys.
+    # `env_state` will contain the batched initial states (pipeline_state, obs, reward, done, metrics, info)
+    # for all `args.num_envs` environments.
     env_state = env.reset(env_keys)
 
+    # --- Model Selection ---
+    # Conditionally import either the standard or smaller network architectures based on the `small_networks` argument.
     if args.small_networks:
         from models import small_Actor as Actor, small_SA_encoder as SA_encoder, small_G_encoder as G_encoder
     else:
         from models import Actor, SA_encoder, G_encoder
     
-    # Network setup
-    # Actor
+    # --- Network Setup and Initialization ---
+
+    # Actor Network
+    # Instantiate the Actor network model.
     actor = Actor(action_size=action_size)
+    # Create the Actor's training state using `TrainState.create`. This bundles:
+    #   - apply_fn: The function to call for a forward pass (actor.apply).
+    #   - params: Initial parameters obtained by calling `actor.init`.
+    #             `actor.init` requires dummy input matching the expected input shape:
+    #               - State: `np.ones([1, args.obs_dim])` - Batch size 1, obs dimension (state part only).
+    #               - Goal Representation: `np.ones([1, args.rep_size])` - Batch size 1, latent representation size.
+    #   - tx: The optimizer (Adam) configured with the actor learning rate.
     actor_state = TrainState.create(
         apply_fn=actor.apply,
         params=actor.init(actor_key, np.ones([1, args.obs_dim]), np.ones([1, args.rep_size])),
         tx=optax.adam(learning_rate=args.actor_lr)
     )
 
-    # Critic
+    # Critic Networks (State-Action Encoder and Goal Encoder)
+    # Instantiate the State-Action (SA) encoder model.
     sa_encoder = SA_encoder(rep_size=args.rep_size)
+    # Initialize the SA-encoder parameters using dummy inputs.
+    #   - State: `np.ones([1, args.obs_dim])`
+    #   - Action: `np.ones([1, action_size])`
     sa_encoder_params = sa_encoder.init(sa_key, np.ones([1, args.obs_dim]), np.ones([1, action_size]))
+
+    # Instantiate the Goal (G) encoder model.
     g_encoder = G_encoder(rep_size=args.rep_size)
+    # Initialize the G-encoder parameters using a dummy goal input.
+    # The goal input dimension is derived from the goal indices in the observation vector.
+    #   - Goal: `np.ones([1, args.goal_end_idx - args.goal_start_idx])`
     g_encoder_params = g_encoder.init(g_key, np.ones([1, args.goal_end_idx - args.goal_start_idx]))
+
+    # Create the Critic's training state.
+    # Note: `apply_fn` is None because the critic involves applying two separate models (sa_encoder, g_encoder).
+    # The forward pass logic is handled directly within the `update_critic` function.
+    # The parameters are stored in a dictionary.
     critic_state = TrainState.create(
-        apply_fn=None,
-        params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params},
-        tx=optax.adam(learning_rate=args.critic_lr),
+        apply_fn=None, # No single apply function for the combined critic.
+        params={"sa_encoder": sa_encoder_params, "g_encoder": g_encoder_params}, # Store params for both encoders.
+        tx=optax.adam(learning_rate=args.critic_lr), # Optimizer for critic parameters.
     )
 
-    # Entropy coefficient
+    # --- SAC Entropy Coefficient (Alpha) Setup ---
+    # Define the target entropy for the SAC algorithm (heuristic based on action space size).
     target_entropy = -0.5 * action_size
+    # Initialize the logarithm of alpha (common practice for stability and ensuring positivity after exp).
     log_alpha = jnp.asarray(0.0, dtype=jnp.float32)
+    # Create a TrainState for alpha.
+    # `apply_fn` is None as alpha is just a parameter, not a network.
     alpha_state = TrainState.create(
         apply_fn=None,
-        params={"log_alpha": log_alpha},
-        tx=optax.adam(learning_rate=args.alpha_lr),
+        params={"log_alpha": log_alpha}, # The parameter to be optimized.
+        tx=optax.adam(learning_rate=args.alpha_lr), # Optimizer for alpha.
     )
 
+    # --- JIT Compile Network Apply Functions ---
+    # JIT-compile the `apply` methods of the instantiated networks for performance.
+    # This speeds up forward passes during both training and inference (evaluation/data collection).
     actor.apply = jax.jit(actor.apply)
     sa_encoder.apply = jax.jit(sa_encoder.apply)
     g_encoder.apply = jax.jit(g_encoder.apply)
     
-    # Trainstate
+    # --- Initialize Overall Training State ---
+    # Create the main TrainingState dataclass instance.
+    # This bundles all network states (actor, critic, alpha) and counters (env_steps, gradient_steps).
+    # This single object will be passed around and updated throughout the training loop.
     training_state = TrainingState(
         env_steps=jnp.zeros(()),
         gradient_steps=jnp.zeros(()),
@@ -379,66 +419,154 @@ def run_experiment(seed=1):
         alpha_state=alpha_state,
     )
 
-    #Replay Buffer
+# === Replay Buffer Setup ===
+
+    # Create dummy observation and action arrays with the correct shapes and dtypes.
+    # These are used to define the structure of the data that the replay buffer will store.
     dummy_obs = jnp.zeros((obs_size,))
     dummy_action = jnp.zeros((action_size,))
 
+    # Create a dummy Transition object. This serves as a template for the buffer,
+    # defining the data structure (a NamedTuple) and the dtypes of its elements.
+    # The structure includes observation, action, and an 'extras' dictionary which
+    # here holds a placeholder for 'seed' (used for HER future sampling identification).
     dummy_transition = Transition(
         observation=dummy_obs,
         action=dummy_action,
         extras={
-            "state_extras": {
-                "seed": 0.0,
+            "state_extras": { # Nested dictionary structure for extra information.
+                "seed": 0.0, # Placeholder for trajectory identifier seed.
             }        
         },
     )
 
+    # Helper function to JIT-compile the insert and sample methods of a buffer object.
+    # This avoids repeatedly JIT-compiling them inside the training loop.
     def jit_wrap(buffer):
         buffer.insert = jax.jit(buffer.insert)
         buffer.sample = jax.jit(buffer.sample)
         return buffer
     
-    replay_buffer = jit_wrap(
+    # Instantiate the custom replay buffer `TrajectoryUniformSamplingQueue`.
+    replay_buffer = jit_wrap( # Apply the JIT wrapper to the instance.
             TrajectoryUniformSamplingQueue(
-                max_replay_size=args.max_replay_size,
-                dummy_data_sample=dummy_transition,
-                sample_batch_size=args.batch_size,
-                num_envs=args.num_envs,
-                sequence_length=args.num_envs+1, #this is greater than the episode length, but that's fine.
+                max_replay_size=args.max_replay_size, # Maximum number of sequences (trajectories) to store. NOTE: Make sure it is the number of sequences not number of steps / transitions.
+                dummy_data_sample=dummy_transition, # Provide the dummy transition as a template.
+                sample_batch_size=args.batch_size,  # Batch size for sampling *transitions* (after processing sequences). NOTE: Need to know how the batch size is used specifically.
+                                                    # Note: The buffer samples sequences first, then processes them.
+                num_envs=args.num_envs,             # Number of parallel environments used for data collection.
+                # sequence_length: This parameter in the buffer determines the shape for sampling,
+                # specifically for creating the indices matrix in `buffer.sample`.
+                # is designed, possibly to ensure enough indices are generated for vmapping purposes later.
+                sequence_length=args.num_envs+1, #this is greater than the episode length, but that's fine. QUESTION: Why is it fine? refer to question in buffer.py
             )
         )
+
+    # Initialize the state of the replay buffer (e.g., creating the data array, setting pointers).
+    # The `init` method requires a JAX PRNG key.
+    # JIT-compile the initialization function as well.
     buffer_state = jax.jit(replay_buffer.init)(buffer_key)
 
-    def deterministic_actor_step(training_state, env, env_state, extra_fields):
-        """Function to collect data during evaluation. Used in evaluator.py"""
 
-        obs = env_state.obs # QUESTION: What is the difference between calling env_state.obs and calling env._get_obs()
-        print('envs_state.obs.shape:', obs.shape)
+    # === Actor Step Functions ===
+
+    def deterministic_actor_step(training_state, env, env_state, extra_fields):
+        """
+        Performs a single step using the deterministic actor policy.
+        Used during evaluation to assess agent performance without exploration noise.
+
+        Args:
+            training_state: The current training state (contains model parameters).
+            env: The (wrapped) environment object.
+            env_state: The current state of the parallel environments.
+            extra_fields: Tuple of strings indicating which fields from `env_state.info`
+                          should be stored in the resulting Transition's extras.
+
+        Returns:
+            A tuple containing the next environment state and the Transition data.
+        """
+        # Get the current batch of observations from the environment state.
+        obs = env_state.obs # [Understood] QUESTION: What is the difference between calling env_state.obs and calling env._get_obs()
+
+        # Extract the non-goal state part and the goal part from the observation.
+        # Assumes obs is structured as [state_part, goal_part].
+        # state shape: (num_eval_envs, obs_dim)
         state = obs[:, :args.obs_dim]
         goal = obs[:, args.obs_dim:]
+
+
+        # Encode the goal observation into its latent representation using the G-encoder.
+        # We use the critic's parameters for the g_encoder.
+        # g_repr shape: (num_eval_envs, rep_size)
         g_repr = g_encoder.apply(training_state.critic_state.params["g_encoder"], goal)
         
-        means, _ = actor_state.apply_fn(training_state.actor_state.params, state, g_repr)
+        # Get the action distribution parameters (mean, log_std) from the actor network.
+        # Pass the actor parameters, state, and goal representation.
+        means, _ = actor_state.apply_fn(training_state.actor_state.params, state, g_repr) # Note: actor_state.apply_fn is actor.apply
+
+        # Select action deterministically by taking the mean and applying tanh squashing.
+        # Tanh squashes the action to the range [-1, 1].
+        # actions shape: (num_eval_envs, action_size)
         actions = nn.tanh( means )
 
+        # Step the parallel environments with the chosen actions.
         nstate = env.step(env_state, actions)
+
+        # Extract the requested extra information (e.g., 'seed') from the resulting environment state's info dictionary.
         state_extras = {x: nstate.info[x] for x in extra_fields}
+
+        # Return the next environment state and the transition data.
         return nstate, Transition(
-            observation=env_state.obs,
-            action=actions,
-            extras={
+            observation=env_state.obs, # Observation at the start of the step.
+            action=actions,            # Action taken during the step.
+            extras={                   # Store extra info.
                 'state_extras': state_extras
             })
 
+    # QUESTION: Why does the previous funciton doesn't receive a specific goal despite that it is used for evaluation? while the one below doesn't use the goal injected in obs?
     def actor_step(training_state, env, env_state, explore_goal_rep, key, extra_fields):
+        """
+        Performs a single step using the stochastic actor policy with a specific exploration goal.
+        Used during training data collection. The goal representation is provided externally
+        based on the exploration strategy (minLSE in this script).
+
+        Args:
+            training_state: The current training state.
+            env: The (wrapped) environment object.
+            env_state: The current state of the parallel environments.
+            explore_goal_rep: The batch of goal representations determined by the exploration strategy.
+            key: JAX PRNG key for sampling noise in the action.
+            extra_fields: Tuple of strings indicating which fields from `env_state.info` to store.
+
+        Returns:
+            A tuple containing the (unmodified) training state, the next environment state,
+            and the Transition data. QUESTION: Why does this unmodified training state get returned here and not in the previous one?
+        """
+        # Extract the non-goal state part from the current observation.
+        # state shape: (num_envs, obs_dim)
         state = env_state.obs[:, :args.obs_dim]
+
+        # Get action distribution parameters from the actor, conditioned on the state
+        # and the externally provided *exploration goal representation*.
+        # means, log_stds shapes: (num_envs, action_size)
         means, log_stds = actor.apply(training_state.actor_state.params, state, explore_goal_rep)
+        # Calculate standard deviations.
         stds = jnp.exp(log_stds)
+
+        # Sample actions stochastically: mean + std * N(0, I).
+        # Generate noise using the provided JAX PRNG key.
+        # Apply tanh squashing to the sampled actions.
+        # actions shape: (num_envs, action_size)
         actions = nn.tanh( means + stds * jax.random.normal(key, shape=means.shape, dtype=means.dtype) )
 
+        # Step the parallel environments with the sampled actions.
         nstate = env.step(env_state, actions)
+
+        # Extract the requested extra information from the resulting environment state's info.
         state_extras = {x: nstate.info[x] for x in extra_fields}
         
+        # Return the training state (unchanged in this function), the next env state,
+        # and the transition data using the starting observation and the taken action.
         return training_state, nstate, Transition(
                                             observation=env_state.obs,
                                             action=actions,

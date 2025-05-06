@@ -35,6 +35,7 @@ class ReplayBufferState:
   key: PRNGKey
 
 
+# QUESTION: The episode length is about 1000, and the buffer max size is about 10,000. During sampling, what would happend if the sample method sampled a sequence starting from some episode but ending at another episode?
 class TrajectoryUniformSamplingQueue():
     """A replay buffer that stores transitions and samples sequences uniformly.
 
