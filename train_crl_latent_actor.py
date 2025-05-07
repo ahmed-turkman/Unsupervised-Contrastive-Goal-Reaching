@@ -45,6 +45,7 @@ class Args:
     obs_dim: int = 0
     goal_start_idx: int = 0
     goal_end_idx: int = 0
+    full_goal_space: bool = False # Flag indicating whether to use the goal space as the full observation space.
 
     # Algorithm specific arguments
     total_env_steps: int = 250000000
@@ -170,12 +171,15 @@ def run_experiment(seed=1):
             backend="spring",
             exclude_current_positions_from_observation=False,
             terminate_when_unhealthy=True,
-            maze_layout_name=args.env_id[4:]
+            maze_layout_name=args.env_id[4:],
+            full_goal_space=args.full_goal_space
         )
 
         args.obs_dim = 29
         args.goal_start_idx = 0
         args.goal_end_idx = 2
+        if args.full_goal_space:
+            args.goal_end_idx = 29
 
     elif args.env_id == "ant_push":
         from envs.ant_push import AntPush
@@ -353,6 +357,9 @@ def run_experiment(seed=1):
         obs = env_state.obs
         state = obs[:, :args.obs_dim]
         goal = obs[:, args.obs_dim:]
+        if args.full_goal_space:
+            goal = jnp.concatenate([goal, env_state.info["goal_tail"]], axis=-1)
+
         g_repr = g_encoder.apply(training_state.critic_state.params["g_encoder"], goal)
         
         means, _ = actor_state.apply_fn(training_state.actor_state.params, state, g_repr)
@@ -372,7 +379,10 @@ def run_experiment(seed=1):
         
         obs = env_state.obs
         state = obs[:, :args.obs_dim]
-        goal = obs[:, args.obs_dim:]
+        goal = obs[:, args.obs_dim:] # QUESTION: Why isn't this part included in the crl_kde script?
+        if args.full_goal_space:
+                goal = jnp.concatenate([goal, env_state.info["goal_tail"]], axis=-1)
+
         g_repr = g_encoder.apply(g_encoder_params, goal)
 
         means, log_stds = actor.apply(training_state.actor_state.params, state, g_repr)
