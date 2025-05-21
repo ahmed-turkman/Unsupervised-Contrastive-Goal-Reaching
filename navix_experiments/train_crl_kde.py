@@ -35,19 +35,6 @@ from buffer import TrajectoryUniformSamplingQueue
 
 @dataclass
 class Args:
-    exp_name: str = os.path.basename(__file__)[: -len(".py")]
-    seed: int = 1
-    torch_deterministic: bool = True
-    cuda: bool = True
-    track: bool = False
-    wandb_project_name: str = "exploration"
-    wandb_entity: str = 'raj19'
-    wandb_mode: str = 'online'
-    wandb_dir: str = '.'
-    wandb_group: str = '.'
-    capture_video: bool = False
-    checkpoint: bool = False
-
     #environment specific arguments
     env_id: str = "gcrl_four_rooms"
     # to be filled in runtime
@@ -55,10 +42,26 @@ class Args:
     goal_start_channel = 0
     goal_end_channel = 1
 
+    # exp_name: str = os.path.basename(__file__)[len("train_"): -len(".py")]
+    alg_name: str = os.path.basename(__file__)[len("train_"): -len(".py")]
+    exp_no = "test"
+    seed: int = 1
+    torch_deterministic: bool = True
+    cuda: bool = True
+    track: bool = False
+    wandb_project_name: str = "sampling_goals"
+    wandb_entity: str = 'ahmed-turkman-aims-south-africa'
+    wandb_mode: str = 'online'
+    wandb_dir: str = '.'
+    wandb_group: str = "Navix_" + env_id + '_' + exp_no
+    capture_video: bool = False
+    checkpoint: bool = False
+
+
     # Algorithm specific arguments
     total_env_steps: int = 50000000
     num_epochs: int = 50
-    num_envs: int = 512
+    num_envs: int = 256
     num_eval_envs: int = 128
     critic_lr: float = 3e-4
     batch_size: int = 256
@@ -114,7 +117,8 @@ if __name__ == "__main__":
     args.num_prefill_actor_steps = np.ceil(args.min_replay_size / args.unroll_length)
     args.num_training_steps_per_epoch = (args.total_env_steps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
 
-    run_name = f"{args.env_id}__{args.exp_name}__{args.seed}__{int(time.time())}"
+    # run_name = f"{args.env_id}__{args.alg_name}__{args.seed}__{int(time.time())}"
+    run_name = f"{args.env_id}_{args.alg_name}_{args.exp_no}_{args.seed}_{int(time.time())}"
 
     if args.track:
 
@@ -619,6 +623,9 @@ if __name__ == "__main__":
         training_state, env_state, buffer_state, prefill_key
     )
 
+    # saving_dir = f"saved/{args.wandb_group}/{run_name}/"
+    saving_dir = f"saved/{args.env_id}/{args.alg_name}_{args.exp_no}/seed_{args.seed}/"
+    os.makedirs(saving_dir, exist_ok=True)
     training_walltime = 0
     print('starting training....')
     for ne in range(args.num_epochs):
@@ -647,7 +654,9 @@ if __name__ == "__main__":
         
         fig, ax = plt.subplots(figsize=(8, 6))
         sns.heatmap(np.array(training_state.xy_coverage) / np.sum( np.array(training_state.xy_coverage) ), cmap="viridis", ax=ax)
-        fig.savefig('saved/temp-' + str(ne) + '.png')
+        # fig.savefig('saved/temp-' + str(ne) + '.png')
+        epoch_str = '0' * (3 - len(str(ne))) + str(ne)
+        fig.savefig(saving_dir + "epoch" + epoch_str + '.png')
 
         if args.track:             
             metrics['media/coverage'] = wandb.Image(fig)
