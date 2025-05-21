@@ -324,7 +324,7 @@ def run_experiment(seed=1):
     # --- Environment Properties and JIT Compilation ---
     # Get the observation and action sizes from the (wrapped) environment.
     # These methods are likely provided by the VmapWrapper or one of the base env classes.
-    obs_size = env.observation_size # Total size of the observation vector (including state and goal). [ANSWERED: one fo them is the full observation size] QUESTION: Why are we creating this varialbe if we already have args.obs_dim? or vice versa: Why did we create args.obs_dim?
+    obs_size = env.observation_size # Total size of the observation vector (including state and goal). [ANSWERED: one of them is the full observation size] QUESTION: Why are we creating this varialbe if we already have args.obs_dim? or vice versa: Why did we create args.obs_dim?
     action_size = env.action_size   # Dimensionality of the action space.
     # Create an array of JAX PRNG keys, one for each parallel environment instance.
     env_keys = jax.random.split(env_key, args.num_envs)
@@ -473,6 +473,7 @@ def run_experiment(seed=1):
 
     # === Actor Step Functions ===
 
+    # QUESTION: NOT IMPORTANT: Why is the env state not an attribute of the env class? I don't think this affects performance in any way. It would just be cleaner.
     def deterministic_actor_step(training_state, env, env_state, extra_fields):
         """
         Performs a single step using the deterministic actor policy.
@@ -529,7 +530,8 @@ def run_experiment(seed=1):
                 'state_extras': state_extras
             })
 
-    # QUESTION: Why does the previous funciton doesn't receive a specific goal despite that it is used for evaluation? while the one below doesn't use the goal injected in obs?
+    # [Kinda answered] QUESTION: Why does the previous funciton doesn't receive a specific goal despite that it is used for evaluation? while the one below doesn't use the goal injected in obs?
+    # Answer: During training, we sample goals using our sampling method from future states.
     def actor_step(training_state, env, env_state, explore_goal_rep, key, extra_fields):
         """
         Performs a single step using the stochastic actor policy with a specific exploration goal.
@@ -581,41 +583,159 @@ def run_experiment(seed=1):
 
     @jax.jit
     def get_experience(training_state, transitions, env_state, buffer_state, key):    
+        """
+        Collects a batch of experience (trajectories) by interacting with the environment
+        using an exploration strategy based on "minLSE" goal selection from the provided transitions.
+        The collected experience is then added to the replay buffer.
+
+        Args:
+            training_state: The current training state.
+            transitions: A batch of previously sampled and processed (HER relabeled) transitions
+                         from the replay buffer. These are used to select exploration goals.
+            env_state: The current state of the parallel environments.
+            buffer_state: The current state of the replay buffer.
+            key: JAX PRNG key for any random operations within this function.
+
+        Returns:
+            A tuple containing the updated training_state (if modified internally, though not here),
+            the new environment state, and the updated buffer state.
+        """
+
+        # --- Inner function for `jax.lax.scan` to collect one unroll_length sequence ---
         @jax.jit
         def f(carry, unused_t):
+            """
+            Performs a single environment step using the actor_step function with
+            the pre-calculated `explore_goal_reps`.
+            This function is designed to be used with `jax.lax.scan` to unroll trajectories.
+            """
+            # Unpack the carry state for the scan loop.
             training_state, env_state, current_key = carry
+            # Split the key for the current step and the next iteration.
             current_key, next_key = jax.random.split(current_key)
+            # Take an action in the environment using the actor_step function.
+            # `explore_goal_reps` is captured from the outer scope of `get_experience`.
+            # `extra_fields=("seed",)` ensures the 'seed' (trajectory ID) is collected.
             training_state, env_state, transition = actor_step(training_state, env, env_state, explore_goal_reps, current_key, extra_fields=("seed",))
+            # Return the updated carry state and the collected transition for this step.
+            # Note: `_training_state` is returned but it's not actually modified within `actor_step`.
             return (training_state, env_state, next_key), transition
 
+        # --- Inner function for "minLSE" goal selection (vmapped) ---
         @jax.jit
         def get_worst_best_goal(rs, ra, rg):
+            """
+            Selects a goal representation based on the "minLSE" (minimum LogSumExp) criterion.
+            This function computes distances between a set of state-action representations (from `rs`, `ra`)
+            and a set of goal representations (from `rg`) in the latent space.
+            It then identifies the goal that is "hardest" to reach/distinguish on average,
+            by finding the goal that minimizes the LogSumExp of similarities (negative distances)
+            to all state-action pairs.
+
+            Args:
+                rs: A batch of random states (num_samples, obs_dim).
+                ra: A batch of random actions corresponding to rs (num_samples, action_size).
+                rg: A batch of random goals (num_samples, goal_dim).
+
+            Returns:
+                The goal representation (rep_size,) from `rg` that minimizes the LSE criterion.
+            """
+            # Get critic parameters, stopping gradients as this is for goal selection, not critic training.
             sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(training_state.critic_state.params["sa_encoder"]), jax.lax.stop_gradient(training_state.critic_state.params["g_encoder"])
+            # Encode the random states and actions into latent representations.
+            # random_sa_repr shape: (num_samples, rep_size)
             random_sa_repr = sa_encoder.apply(sa_encoder_params, rs, ra)
-            random_g_repr = g_encoder.apply(g_encoder_params, rg)            
+            # Encode the random goals into latent representations.
+            # random_g_repr shape: (num_samples, rep_size)
+            random_g_repr = g_encoder.apply(g_encoder_params, rg)
+
+
+            # Calculate squared Euclidean distances between all (sa_repr, g_repr) pairs.
+            # `logits` are negative distances (similarity scores).
+            # random_sa_repr[:, None, :] -> (num_samples, 1, rep_size)
+            # random_g_repr[None, :, :] -> (1, num_samples, rep_size)
+            # Resulting logits shape: (num_samples_sa, num_samples_g)
+            # Here, num_samples_sa and num_samples_g are the same (inner dimension of reshaped transitions).
+
+            # Calculate LogSumExp across state-action pairs (axis=0) for each goal.
+            # This gives a measure of how "well-covered" or "easy" each goal is by the current set of (s,a) representations.
+            # A lower lse_per_goal value means the goal is generally "further" or less similar to the (s,a) pairs.
             logits = -jnp.sqrt(jnp.sum((random_sa_repr[:, None, :] - random_g_repr[None, :, :]) ** 2, axis=-1))
-            return random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ]
+            # Return the goal representation corresponding to the minimum LogSumExp value.
+            # This is the "hardest" or "least covered" goal according to this metric.
+            return random_g_repr[ jnp.argmin( jax.nn.logsumexp(logits + 1e-6, axis=0) ) ] # axis=0 sums over sa_repr for each g_repr
         
         random_g_key, key = jax.random.split(key, 2)
         
-        # sampling random state, actions 
+        # --- Prepare data for minLSE goal selection ---
+        # The `transitions` argument comes from `replay_buffer.sample()` and subsequent HER processing.
+        # It has a flat batch dimension.
+        # `transitions.extras['goal_obs']` contains future observations achieved in trajectories.
+        # `transitions.extras['goal_action']` contains actions taken to reach those future observations.
+
+        # Reshape the flat batch of 'goal_obs' (states) and 'goal_action' (actions) from HER-relabeled transitions.
+        # The reshape `(args.num_envs, args.num_envs, -1)` is specific to this implementation.
+        # It implies that the batch size of `transitions` is `args.num_envs * args.num_envs`.
+        # The first `num_envs` dimension is for vectorizing `get_worst_best_goal` over parallel environments.
+        # The second `num_envs` dimension serves as the number of samples (random_sa_repr, random_g_repr)
+        # *within* each call to `get_worst_best_goal`.
         random_states = transitions.extras['goal_obs'][:, : args.obs_dim].reshape(args.num_envs, args.num_envs, -1)
         random_actions = transitions.extras['goal_action'].reshape(args.num_envs, args.num_envs, -1)
         
+        # Permute and reshape the 'goal_obs' (goals) from HER-relabeled transitions.
+        # This creates a set of candidate goals for the minLSE selection.
         permutation = jax.random.permutation(random_g_key, len(transitions.extras['goal_obs']))
-        random_goals = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx][permutation].reshape(args.num_envs, args.num_envs, -1)
+        random_goals = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx][permutation].reshape(args.num_envs, args.num_envs, -1) # Shuffle all goal observations
 
+        # --- Select Exploration Goals using minLSE ---
+        # Apply `get_worst_best_goal` to each slice along the first dimension (num_envs) of the reshaped data.
+        # `in_axes=0` means `jax.vmap` iterates over the first axis of `random_states`, `random_actions`, and `random_goals`.
+        # `explore_goal_reps` will have shape (args.num_envs, args.rep_size). Each row is an exploration goal representation
+        # for one of the parallel environments.
         explore_goal_reps = jax.vmap(get_worst_best_goal, in_axes=0)(random_states, random_actions, random_goals)
 
+        # --- Collect Trajectories ---
+        # Use `jax.lax.scan` to iteratively call the inner function `f` for `args.unroll_length` steps.
+        # This collects a sequence of transitions (a trajectory) for each parallel environment.
+        # `initial_carry` is (training_state, env_state, key).
+        # `_` in `(training_state, env_state, _)` discards the final key from scan.
+        # `data` will be a Pytree of transitions, with a leading dimension of `args.unroll_length`.
+        # e.g., data.observation will have shape (unroll_length, num_envs, obs_size).
         (training_state, env_state, _), data = jax.lax.scan(f, (training_state, env_state, key), (), length=args.unroll_length)
 
+        # --- Store Experience in Buffer ---
+        # Insert the collected batch of trajectories (`data`) into the replay buffer.
         buffer_state = replay_buffer.insert(buffer_state, data)
+
+        # Return the updated states.
         return training_state, env_state, buffer_state
 
     def prefill_replay_buffer(training_state, env_state, buffer_state, key):
+        """
+        Fills the replay buffer with initial experience before training starts.
+        Uses a simpler data collection strategy (actor conditioned on environment's current goal)
+        as the minLSE strategy requires data in the buffer to begin with.
+
+        Args:
+            training_state: The initial training state.
+            env_state: The initial state of the parallel environments.
+            buffer_state: The initial (empty) state of the replay buffer.
+            key: JAX PRNG key.
+
+        Returns:
+            A tuple containing the updated training_state (env_steps counter incremented),
+            the new environment state, and the filled buffer state.
+        """
+
+        # --- Inner function for `jax.lax.scan` to collect data during prefill ---
         @jax.jit
         def f(carry, unused):
-            del unused
+            """
+            Performs a single environment step using the actor conditioned on the environment's
+            current intrinsic goal (from `env_state.obs`).
+            """
+            del unused # The second argument from `jax.lax.scan` (xs) is not used here. QUESTION: Still, do we need to delete it?
+            # Unpack the carry state.
             training_state, env_state, key = carry
             key, current_key = jax.random.split(key)
 
@@ -632,18 +752,36 @@ def run_experiment(seed=1):
             actions = nn.tanh( means + stds * jax.random.normal(current_key, shape=means.shape, dtype=means.dtype) )
 
             nstate = env.step(env_state, actions)
+            # Collect 'seed' for trajectory identification.
             state_extras = {x: nstate.info[x] for x in ("seed",)}
 
+            # Create the transition object.
             transition = Transition(
                 observation=env_state.obs,
                 action=actions,
                 extras={"state_extras": state_extras},
             )
- 
+
+            # Return updated carry and the collected transition. 
             return (training_state, nstate, key), (transition)
 
+        # --- Collect Prefill Data ---
+        # Use `jax.lax.scan` to collect a long sequence of transitions.
+        # The length is `args.unroll_length * args.num_prefill_actor_steps`,
+        # meaning it collects `num_prefill_actor_steps` full unrolls.
+        # `data` will have shape (unroll_length * num_prefill_actor_steps, num_envs, ...).
         (training_state, env_state, _), data =  jax.lax.scan(f, (training_state, env_state, key), (), length=args.unroll_length * args.num_prefill_actor_steps)
         
+        # --- Store Prefill Data in Buffer ---
+        # Insert all collected prefill data into the replay buffer.
+        # The buffer's insert method expects data of shape (unroll_length, num_envs, data_size)
+        # or a structure that can be vmapped over. The `data` from scan is a flat sequence of transitions
+        # across all unrolls and envs. The `replay_buffer.insert` will handle this structure,
+        # likely by reshaping or processing it appropriately if it's designed for sequence insertion.
+        # Given the buffer `insert` takes (unroll_len, num_envs, data_size), the `data` here,
+        # which is (total_steps, num_envs, ...), implies the insert function is robust or the `scan`
+        # is actually collecting `num_prefill_actor_steps` *sequences* of `unroll_length`.
+        # Re-checking `buffer.py` `insert`: `update` has shape (unroll_len, num_envs, self._data_shape[-1]).
         buffer_state = replay_buffer.insert(buffer_state, data)
         training_state = training_state.replace(env_steps=training_state.env_steps + args.env_steps_per_actor_step * args.num_prefill_actor_steps)
         
@@ -651,7 +789,28 @@ def run_experiment(seed=1):
     
     @jax.jit
     def update_actor_and_alpha(transitions, training_state, key):
+        """
+        Updates the actor network and the SAC entropy coefficient (alpha).
+
+        Args:
+            transitions: A batch of HER-relabeled transitions from the replay buffer.
+                         Shape of tensors within transitions is typically (batch_size, ...).
+            training_state: The current training state (contains actor, critic, alpha parameters and optimizers).
+            key: JAX PRNG key for sampling actions during the actor loss calculation.
+
+        Returns:
+            A tuple containing the updated training_state and a dictionary of metrics.
+        """
+
+    # Define the loss function for the actor
         def actor_loss(actor_params, critic_params, log_alpha, transitions, key):
+        """
+        Computes the loss for the actor.
+        The actor aims to maximize the Q-value (approximated by similarity to goal) 
+        plus an entropy bonus for its actions.
+        Loss = E[-Q(s,a,g) + alpha * log pi(a|s,g)]
+        """
+        # Extract current state from the transitions extras
             state = transitions.extras["state"]
             goal = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx]
             sa_encoder_params, g_encoder_params = jax.lax.stop_gradient(critic_params["sa_encoder"]), jax.lax.stop_gradient(critic_params["g_encoder"])
@@ -765,7 +924,7 @@ def run_experiment(seed=1):
         buffer_state, transitions = replay_buffer.sample(buffer_state)
 
         # process transitions for training
-        batch_keys = jax.random.split(sampling_key, transitions.observation.shape[0])
+        batch_keys = jax.random.split(sampling_key, transitions.observation.shape[0]) # QUESTION: I though transitions has shape (B, T, NamedTuple). So, you need ti index it first before calling .observation. How does it work here?
         transitions = jax.vmap(TrajectoryUniformSamplingQueue.flatten_crl_fn, in_axes=(None, 0, 0))(
             (args.gamma, args.obs_dim, args.goal_start_idx, args.goal_end_idx), transitions, batch_keys
         )

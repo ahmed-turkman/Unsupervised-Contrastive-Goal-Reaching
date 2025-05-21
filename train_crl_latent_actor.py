@@ -158,7 +158,7 @@ def run_experiment(seed=1):
         env = Ant(
             backend="spring",
             exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=True,
+            terminate_when_unhealthy=False, # QUESTION: Why is this value true while it is for other algorithms? I just changed it to false.
         )
 
         args.obs_dim = 29
@@ -170,7 +170,7 @@ def run_experiment(seed=1):
         env = AntMaze(
             backend="spring",
             exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=True,
+            terminate_when_unhealthy=False,
             maze_layout_name=args.env_id[4:],
             full_goal_space=args.full_goal_space
         )
@@ -186,7 +186,7 @@ def run_experiment(seed=1):
         env = AntPush(
             backend="mjx",
             exclude_current_positions_from_observation=False,
-            terminate_when_unhealthy=True,
+            terminate_when_unhealthy=False,
         )
 
         args.obs_dim = 31

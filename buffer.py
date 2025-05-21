@@ -35,7 +35,7 @@ class ReplayBufferState:
   key: PRNGKey
 
 
-# QUESTION: The episode length is about 1000, and the buffer max size is about 10,000. During sampling, what would happend if the sample method sampled a sequence starting from some episode but ending at another episode?
+# QUESTION: The episode length is about 1000, and the buffer max size is about 10,000. During sampling, what would happen if the sample method sampled a sequence starting from some episode but ending at another episode?
 class TrajectoryUniformSamplingQueue():
     """A replay buffer that stores transitions and samples sequences uniformly.
 
@@ -95,7 +95,7 @@ class TrajectoryUniformSamplingQueue():
         self.sequence_length = sequence_length # Length of sequences returned by sample()
 
 
-    def init(self, key):
+    def init(self, key): # QUESTION: When this function is called in the main script, the ReplayBufferState class is not defined there. How does is it work?
         """Initializes the state of the replay buffer.
 
         Args:
