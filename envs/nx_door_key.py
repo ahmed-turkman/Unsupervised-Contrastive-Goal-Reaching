@@ -198,6 +198,7 @@ def symbolic(state: State) -> Array:
         entity_symbol = jnp.stack([tag, colour, entity_state], axis=-1, dtype=jnp.uint8)
         obs = obs.at[tuple(entity.position.T)].set(entity_symbol)
     
+    # print("obs.shape", obs.shape)
     return jnp.expand_dims(obs[:,:,0]*0.1 + obs[:,:,2]*0.01, axis=-1)
 
 register_env(
