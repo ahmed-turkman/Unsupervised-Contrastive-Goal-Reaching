@@ -36,7 +36,7 @@ from buffer import TrajectoryUniformSamplingQueue
 @dataclass
 class Args:
     #environment specific arguments
-    env_id: str = "gcrl_four_rooms"
+    env_id: str = "gcrl_door_key"
     # to be filled in runtime
     episode_length: int = 0
     goal_start_channel = 0
@@ -198,6 +198,10 @@ if __name__ == "__main__":
     def env_reset_jit(env_keys):
         return env.reset(env_keys)
 
+    # # DEBUG:
+    # env2 = nx.make("Navix-DoorKey-6x6-v0")
+    # print('env2.max_steps:', env2.max_steps)
+
     env_keys = jax.random.split(env_key, args.num_envs)
     env_reset_jit_vmap = jax.vmap(env_reset_jit)
     env_step_jit_vmap = jax.vmap(env_step_jit)
@@ -212,8 +216,8 @@ if __name__ == "__main__":
     # Critic
     from models import sa_ConvEncoder, small_G_encoder as G_Encoder
 
-    sa_encoder = sa_ConvEncoder(output_size=env.action_space.n * args.rep_size)
-    sa_encoder_params = sa_encoder.init(sa_key, jnp.ones([1, *env.observation_space.shape]))
+    sa_encoder = sa_ConvEncoder(output_size=env.action_space.n * args.rep_size) # Why is it multiplied by the action size?
+    sa_encoder_params = sa_encoder.init(sa_key, jnp.ones([1, *env.observation_space.shape])) # Why is there a 1 in the beginning?
     g_encoder = G_Encoder(rep_size=args.rep_size)
     g_encoder_params = g_encoder.init(g_key, jnp.ones(2))
 
