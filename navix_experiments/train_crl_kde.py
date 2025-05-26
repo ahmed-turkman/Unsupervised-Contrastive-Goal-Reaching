@@ -44,7 +44,7 @@ class Args:
 
     # exp_name: str = os.path.basename(__file__)[len("train_"): -len(".py")]
     alg_name: str = os.path.basename(__file__)[len("train_"): -len(".py")]
-    exp_no = "test"
+    exp_no: str = "test"
     # seed: int = 1
     n_seeds: int = 1
     torch_deterministic: bool = True
@@ -54,7 +54,7 @@ class Args:
     wandb_entity: str = 'ahmed-turkman-aims-south-africa'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
-    wandb_group: str = "Navix_" + env_id + '_' + exp_no
+    wandb_group: str = "Navix_" + env_id + '_' + alg_name + '_' + exp_no
     capture_video: bool = False
     checkpoint: bool = False
 

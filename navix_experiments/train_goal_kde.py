@@ -62,7 +62,7 @@ class Args:
     wandb_entity: str = 'ahmed-turkman-aims-south-africa'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
-    wandb_group: str = "Navix_" + env_id + '_' + exp_no
+    wandb_group: str = "Navix_" + env_id + '_' + alg_name + '_' + exp_no
     capture_video: bool = False
     checkpoint: bool = False
 
