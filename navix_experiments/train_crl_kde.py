@@ -39,8 +39,8 @@ class Args:
     env_id: str = "gcrl_door_key"
     # to be filled in runtime
     episode_length: int = 0
-    goal_start_channel = 0
-    goal_end_channel = 1
+    goal_start_channel: int = 0
+    goal_end_channel: int = 1
 
     # exp_name: str = os.path.basename(__file__)[len("train_"): -len(".py")]
     alg_name: str = os.path.basename(__file__)[len("train_"): -len(".py")]
