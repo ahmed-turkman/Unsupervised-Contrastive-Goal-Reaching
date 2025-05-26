@@ -54,7 +54,6 @@ class Args:
     wandb_entity: str = 'ahmed-turkman-aims-south-africa'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
-    wandb_group: str = "Navix_" + env_id + '_' + alg_name + '_' + exp_no
     capture_video: bool = False
     checkpoint: bool = False
 
@@ -118,6 +117,8 @@ if __name__ == "__main__":
     args.num_prefill_actor_steps = np.ceil(args.min_replay_size / args.unroll_length)
     args.num_training_steps_per_epoch = (args.total_env_steps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
 
+    wandb_group: str = "Navix_" + env_id + '_' + alg_name + '_' + exp_no
+
 
     for seed in range(args.n_seeds):
 
@@ -132,14 +133,14 @@ if __name__ == "__main__":
 
         if args.track:
 
-            if args.wandb_group ==  '.':
-                args.wandb_group = 'normal'
+            if wandb_group ==  '.':
+                wandb_group = 'normal'
                 
             wandb.init(
                 project=args.wandb_project_name,
                 entity=args.wandb_entity,
                 mode=args.wandb_mode,
-                group=args.wandb_group,
+                group=wandb_group,
                 dir=args.wandb_dir,
                 config=vars(args),
                 name=run_name,
@@ -637,7 +638,7 @@ if __name__ == "__main__":
             training_state, env_state, buffer_state, prefill_key
         )
 
-        # saving_dir = f"saved/{args.wandb_group}/{run_name}/"
+        # saving_dir = f"saved/{wandb_group}/{run_name}/"
         saving_dir = f"saved/{args.env_id}/{args.alg_name}_{args.exp_no}/seed_{seed}/"
         os.makedirs(saving_dir, exist_ok=True)
         training_walltime = 0
