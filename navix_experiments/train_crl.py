@@ -187,6 +187,16 @@ if __name__ == "__main__":
             env = nx.make('Navix-KeyCorridorS3R2-v0')
             grid_shape = (5,7)
 
+        elif args.env_id == 'Navix-KeyCorridorS3R3-v0':
+            from envs.nx_key_corridor import gcrl_KeyCorridor, key_corridor_S3R3_coords as env_goal_coords
+            env = nx.make('Navix-KeyCorridorS3R3-v0')
+            grid_shape = (7,7)
+
+        elif args.env_id == 'Navix-KeyCorridorS4R3-v0':
+            from envs.nx_key_corridor import gcrl_KeyCorridor, key_corridor_S4R3_coords as env_goal_coords
+            env = nx.make('Navix-KeyCorridorS4R3-v0', max_steps=300)
+            grid_shape = (10,10)
+            
         else:
             raise NotImplementedError
         
