@@ -59,8 +59,8 @@ class Args:
 
     # Algorithm specific arguments
     total_env_steps: int = 50000000
-    num_epochs: int = 50
-    num_envs: int = 512
+    num_epochs: int = 25
+    num_envs: int = 256
     num_eval_envs: int = 128
     critic_lr: float = 3e-4
     batch_size: int = 256
