@@ -132,14 +132,14 @@ if __name__ == "__main__":
 
         if args.track:
 
-            if args.wandb_group ==  '.':
-                args.wandb_group = 'normal'
+            if wandb_group ==  '.':
+                wandb_group = 'normal'
                 
             wandb.init(
                 project=args.wandb_project_name,
                 entity=args.wandb_entity,
                 mode=args.wandb_mode,
-                group=args.wandb_group,
+                group=wandb_group,
                 dir=args.wandb_dir,
                 config=vars(args),
                 name=run_name,
@@ -156,9 +156,9 @@ if __name__ == "__main__":
             save_path = Path(args.wandb_dir) / Path(run_name)
             os.mkdir(path=save_path)
 
-        random.seed(args.seed)
-        np.random.seed(args.seed)
-        key = jax.random.PRNGKey(args.seed)
+        random.seed(seed)
+        np.random.seed(seed)
+        key = jax.random.PRNGKey(seed)
         key, buffer_key, env_key, eval_env_key, actor_key, sa_key, g_key = jax.random.split(key, 7)
 
         # Environment setup
