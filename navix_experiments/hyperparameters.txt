@@ -1,0 +1,25 @@
+python train_crl_latent_actor_kde.py --env-id ant_u_maze --exp-no 10 --episode-length 1000 --n-seeds 3 --total-env-steps 200000000 --num-epochs 100 --rep-size 64 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+python train_crl_latent_actor.py --env-id ant_u_maze --exp-no 10 --episode-length 1000 --n-seeds 3 --total-env-steps 200000000 --num-epochs 100 --rep-size 64 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+python train_goal_kde.py --env-id ant_u_maze --exp-no 10 --episode-length 1000 --n-seeds 3 --total-env-steps 200000000 --num-epochs 100 --rep-size 64 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+
+python train_crl_latent_actor_kde.py --env-id ant_big_maze --exp-no 10 --episode-length 1200 --n-seeds 3 --total-env-steps 350000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+python train_crl_latent_actor.py --env-id ant_big_maze --exp-no 10 --episode-length 1200 --n-seeds 3 --total-env-steps 350000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+python train_goal_kde.py --env-id ant_big_maze --exp-no 10 --episode-length 1200 --n-seeds 3 --total-env-steps 350000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+
+python train_crl_latent_actor_kde.py --env-id ant_hardest_maze --exp-no 10 --episode-length 1300 --n-seeds 3 --total-env-steps 500000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+python train_crl_latent_actor.py --env-id ant_hardest_maze --exp-no 10 --episode-length 1300 --n-seeds 3 --total-env-steps 500000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+python train_goal_kde.py --env-id ant_hardest_maze --exp-no 10 --episode-length 1300 --n-seeds 3 --total-env-steps 500000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --full-goal-space --track
+
+
+
+python train_crl_latent_actor_kde.py --env-id ant_u_maze --exp-no 20 --episode-length 1000 --n-seeds 3 --total-env-steps 200000000 --num-epochs 100 --rep-size 64 --num-envs 1024 --num-eval-envs 128 --track
+python train_crl_latent_actor.py --env-id ant_u_maze --exp-no 20 --episode-length 1000 --n-seeds 3 --total-env-steps 200000000 --num-epochs 100 --rep-size 64 --num-envs 1024 --num-eval-envs 128 --track
+python train_goal_kde.py --env-id ant_u_maze --exp-no 20 --episode-length 1000 --n-seeds 3 --total-env-steps 200000000 --num-epochs 100 --rep-size 64 --num-envs 1024 --num-eval-envs 128 --track
+
+python train_crl_latent_actor_kde.py --env-id ant_big_maze --exp-no 20 --episode-length 1200 --n-seeds 3 --total-env-steps 350000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --track
+python train_crl_latent_actor.py --env-id ant_big_maze --exp-no 20 --episode-length 1200 --n-seeds 3 --total-env-steps 350000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --track
+python train_goal_kde.py --env-id ant_big_maze --exp-no 20 --episode-length 1200 --n-seeds 3 --total-env-steps 350000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --track
+
+python train_crl_latent_actor_kde.py --env-id ant_hardest_maze --exp-no 20 --episode-length 1300 --n-seeds 3 --total-env-steps 500000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --track
+python train_crl_latent_actor.py --env-id ant_hardest_maze --exp-no 20 --episode-length 1300 --n-seeds 3 --total-env-steps 500000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --track
+python train_goal_kde.py --env-id ant_hardest_maze --exp-no 20 --episode-length 1300 --n-seeds 3 --total-env-steps 500000000 --num-epochs 100 --rep-size 128 --num-envs 1024 --num-eval-envs 128 --track
