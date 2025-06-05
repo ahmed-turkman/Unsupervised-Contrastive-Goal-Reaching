@@ -38,8 +38,8 @@ class Args:
     torch_deterministic: bool = True
     cuda: bool = True
     track: bool = False
-    wandb_project_name: str = "sampling_goals"
-    wandb_entity: str = 'ahmed-turkman-aims-south-africa'
+    wandb_project_name: str = "exploration"
+    wandb_entity: str = 'raj19'
     wandb_mode: str = 'online'
     wandb_dir: str = '.'
     # wandb_group: str = 'hardest_maze_kde_01'

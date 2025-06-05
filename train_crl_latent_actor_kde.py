@@ -43,8 +43,8 @@ class Args:
     torch_deterministic: bool = True # Flag related to PyTorch determinism (might be legacy or unused in pure JAX).
     cuda: bool = True # Flag indicating if CUDA (GPU) is intended to be used (JAX handles device placement). QUESTION: What will happen if there is no GPU available? What is the purpose of this variable?
     track: bool = False # Whether to enable experiment tracking with Weights & Biases.
-    wandb_project_name: str = "sampling_goals" # Name of the WandB project.
-    wandb_entity: str = 'ahmed-turkman-aims-south-africa' # WandB username or team name.
+    wandb_project_name: str = "exploration" # Name of the WandB project.
+    wandb_entity: str = 'raj19' # WandB username or team name.
     wandb_mode: str = 'online' # WandB mode: 'online', 'offline', or 'disabled'.
     wandb_dir: str = '.'       # Directory where WandB logs are stored.
     # wandb_group: str = 'hardest_maze_crl_kde_01' # WandB group name to organize runs.
