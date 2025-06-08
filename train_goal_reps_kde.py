@@ -319,8 +319,10 @@ if __name__ == "__main__":
         sa_encoder.apply = jax.jit(sa_encoder.apply)
         g_encoder.apply = jax.jit(g_encoder.apply)
         
+        # CHANGE
         dummy_goal_batch = jnp.zeros([10000, args.goal_end_idx - args.goal_start_idx])
-        dummy_kde = stats.gaussian_kde(dummy_goal_batch.T, bw_method=0.1) # We'll fit this properly before the first time it's used
+        dummy_goal_reps_batch = g_encoder.apply(g_encoder_params, dummy_goal_batch)
+        dummy_kde = stats.gaussian_kde(dummy_goal_reps_batch.T, bw_method=0.1) # We'll fit this properly before the first time it's used
         
         # Trainstate
         training_state = TrainingState(
