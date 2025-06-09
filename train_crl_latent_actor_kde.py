@@ -144,7 +144,10 @@ if __name__ == "__main__":
     # Calculated by taking total steps, subtracting prefill, dividing by steps per epoch.
     args.num_training_steps_per_epoch = (args.total_env_steps - args.num_prefill_env_steps) // (args.num_epochs * args.env_steps_per_actor_step)
 
-    wandb_group: str = args.env_id + '_' + args.alg_name + '_' + args.exp_no
+    if args.full_goal_space:
+        wandb_group: str = args.env_id + '_' + args.alg_name + '_' + "full_" + args.exp_no
+    else:
+        wandb_group: str = args.env_id + '_' + args.alg_name + '_' + args.exp_no
 
     for seed in range(args.n_seeds):
 
