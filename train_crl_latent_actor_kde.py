@@ -72,7 +72,7 @@ class Args:
     rep_size: int = 64  # Dimensionality of the latent representation space for states, actions, and goals.
     gamma: float = 0.99 # Discount factor for future rewards in HER goal relabeling.
     logsumexp_penalty_coeff: float = 0.1 # Coefficient for the LogSumExp regularization term in the critic loss (to prevent representation collapse). NOTE: Need to come to this point again.
-    small_networks: bool = True # Flag to use smaller network architectures (defined in models.py).
+    small_networks: bool = False # Flag to use smaller network architectures (defined in models.py).
 
     # --- Replay Buffer Arguments ---
     max_replay_size: int = 10000 # Maximum number of *trajectories* (sequences) the replay buffer can hold.
