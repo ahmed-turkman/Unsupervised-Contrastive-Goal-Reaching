@@ -12,7 +12,8 @@ from envs.nx_envs import Environment, Timestep, Door
 from navix.states import State
 from navix import register_env
 from navix.spaces import Discrete
-from navix.components import EMPTY_POCKET_ID, DISCARD_PILE_IDX, Directional, HasColour, Openable
+# CHANGE
+from navix.components import EMPTY_POCKET_ID, DISCARD_PILE_IDX, DISCARD_PILE_COORDS, Directional, HasColour, Openable
 from navix.rendering.cache import RenderingCache
 from navix.entities import EntityIds, Player, Key, Ball
 from navix.grid import random_directions, random_directions, random_colour, RoomsGrid
@@ -28,6 +29,63 @@ key_corridor_S4R3_coords = jnp.array([4,7], dtype=jnp.int32)
 key_corridor_S6R3_coords = jnp.array([6,11], dtype=jnp.int32)
 
 class gcrl_KeyCorridor(Environment):
+    # Add a new field to store the goal coordinates.
+    # It's a JAX array, so we want it to be part of the PyTree.
+    # No `pytree_node=False` is needed. We give it a default value.
+    goal_coords: Array = struct.field(default_factory=lambda: jnp.asarray([-1, -1]))
+
+    # We also need to update the `create` classmethod to accept this new parameter.
+    @classmethod
+    def create(
+        cls,
+        # All the standard arguments from the base Environment.create
+        height: int,
+        width: int,
+        max_steps: int | None = None,
+        observation_fn: callable = nx.observations.symbolic,
+        reward_fn: callable = nx.rewards.DEFAULT_TASK,
+        termination_fn: callable = nx.terminations.DEFAULT_TERMINATION,
+        transitions_fn: callable = nx.transitions.DEFAULT_TRANSITION,
+        action_set: tuple = nx.actions.DEFAULT_ACTION_SET,
+        observation_space: nx.spaces.Space | None = None,
+        action_space: nx.spaces.Space | None = None,
+        reward_space: nx.spaces.Space | None = None,
+        # --- YOUR NEW ARGUMENT ---
+        goal_coords: Array | None = None,
+        # -------------------------
+        **kwargs,
+    ) -> "gcrl_KeyCorridor":
+
+        # Prepare arguments for the base Environment constructor
+        if observation_space is None:
+            observation_space = cls._get_obs_space_from_fn(
+                width, height, observation_fn
+            )
+        if action_space is None:
+            action_space = Discrete.create(len(action_set))
+        if reward_space is None:
+            reward_space = nx.spaces.Continuous.create(shape=(), minimum=jnp.asarray(-1.0), maximum=jnp.asarray(1.0))
+        if max_steps is None:
+            max_steps = 4 * height * width
+        if goal_coords is None:
+            goal_coords = jnp.asarray([-1, -1]) # Default if not provided
+
+        # Instantiate the class with all arguments, including our new one
+        return cls(
+            height=height,
+            width=width,
+            max_steps=max_steps,
+            observation_fn=observation_fn,
+            reward_fn=reward_fn,
+            termination_fn=termination_fn,
+            transitions_fn=transitions_fn,
+            action_set=action_set,
+            observation_space=observation_space,
+            action_space=action_space,
+            reward_space=reward_space,
+            goal_coords=goal_coords, # Pass our custom argument
+            **kwargs,
+        )
     def _reset(self, key: Array, cache: Union[RenderingCache, None] = None) -> Timestep:
         n_rows_config = {3: 1, 5: 2}
         n_rows = n_rows_config.get(self.height, 3)
@@ -51,8 +109,9 @@ class gcrl_KeyCorridor(Environment):
         pk_1, pk_2, pk_3 = jax.random.split(k2, num=3)
         agent_room_row = jax.random.randint(pk_1, (), minval=0, maxval=n_rows)
         agent_pos = grid.position_in_room(agent_room_row, jnp.asarray(1), key=pk_2)
+        agent_dir = random_directions(pk_3)
         player = Player.create(
-            agent_pos, random_directions(pk_3), pocket=EMPTY_POCKET_ID
+            agent_pos, agent_dir, pocket=EMPTY_POCKET_ID
         )
 
         # ball
@@ -111,6 +170,8 @@ class gcrl_KeyCorridor(Environment):
             )
         doors = jtu.tree_map(lambda *x: jnp.stack(x), *doors)
 
+        special_door_index = ball_room_row * 2
+
         entities = {
             "player": player[None],
             "key": key_obj[None],
@@ -131,6 +192,34 @@ class gcrl_KeyCorridor(Environment):
             cache=cache or RenderingCache.init(grid),
             entities=entities,
         )
+
+
+        # Creating a goal state
+        goal_key_obj = Key.create(DISCARD_PILE_COORDS, key_colour, key_id)
+
+        modified_open_status_array = doors.open.at[special_door_index].set(True)
+        goal_doors = doors.replace(open=modified_open_status_array)
+        
+        goal_player = Player.create(
+            self.goal_coords, agent_dir, pocket=EMPTY_POCKET_ID
+        )
+        
+        goal_entities = {
+            "player": goal_player[None],
+            "key": goal_key_obj[None],
+            "door": goal_doors,
+        }
+        
+        goal_state = State(
+            key=key,
+            grid=grid,
+            cache=cache or RenderingCache.init(grid),
+            entities=goal_entities,
+        )
+        
+        goal_observation = self.observation_fn(goal_state)
+        info = {"goal_observation": goal_observation}
+
         return Timestep(
             t=jnp.asarray(0, dtype=jnp.int32),
             observation=self.observation_fn(state),
@@ -138,51 +227,52 @@ class gcrl_KeyCorridor(Environment):
             reward=jnp.asarray(0.0, dtype=jnp.float32),
             step_type=jnp.asarray(0, dtype=jnp.int32),
             state=state,
+            info=info,
         )
 
-def on_goal_reached_S3R1(prev_state: State, action: Array, state: State) -> Array:
-    """A reward function that returns 1 when the goal is reached, and 0 otherwise.
+# def on_goal_reached_S3R1(prev_state: State, action: Array, state: State) -> Array:
+#     """A reward function that returns 1 when the goal is reached, and 0 otherwise.
 
-    Args:
-        state (State): The current state of the game.
+#     Args:
+#         state (State): The current state of the game.
 
-    Returns:
-        Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
-    """
-    return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S3R1_coords, dtype=jnp.int32)), dtype=jnp.float32)
+#     Returns:
+#         Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
+#     """
+#     return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S3R1_coords, dtype=jnp.int32)), dtype=jnp.float32)
 
-def on_goal_reached_S3R2(prev_state: State, action: Array, state: State) -> Array:
-    """A reward function that returns 1 when the goal is reached, and 0 otherwise.
+# def on_goal_reached_S3R2(prev_state: State, action: Array, state: State) -> Array:
+#     """A reward function that returns 1 when the goal is reached, and 0 otherwise.
 
-    Args:
-        state (State): The current state of the game.
+#     Args:
+#         state (State): The current state of the game.
 
-    Returns:
-        Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
-    """
-    return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S3R2_coords, dtype=jnp.int32)), dtype=jnp.float32)
+#     Returns:
+#         Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
+#     """
+#     return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S3R2_coords, dtype=jnp.int32)), dtype=jnp.float32)
 
-def on_goal_reached_S3R3(prev_state: State, action: Array, state: State) -> Array:
-    """A reward function that returns 1 when the goal is reached, and 0 otherwise.
+# def on_goal_reached_S3R3(prev_state: State, action: Array, state: State) -> Array:
+#     """A reward function that returns 1 when the goal is reached, and 0 otherwise.
 
-    Args:
-        state (State): The current state of the game.
+#     Args:
+#         state (State): The current state of the game.
 
-    Returns:
-        Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
-    """
-    return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S3R3_coords, dtype=jnp.int32)), dtype=jnp.float32)
+#     Returns:
+#         Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
+#     """
+#     return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S3R3_coords, dtype=jnp.int32)), dtype=jnp.float32)
 
-def on_goal_reached_S4R3(prev_state: State, action: Array, state: State) -> Array:
-    """A reward function that returns 1 when the goal is reached, and 0 otherwise.
+# def on_goal_reached_S4R3(prev_state: State, action: Array, state: State) -> Array:
+#     """A reward function that returns 1 when the goal is reached, and 0 otherwise.
 
-    Args:
-        state (State): The current state of the game.
+#     Args:
+#         state (State): The current state of the game.
 
-    Returns:
-        Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
-    """
-    return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S4R3_coords, dtype=jnp.int32)), dtype=jnp.float32)
+#     Returns:
+#         Array: A scalar array `f32[]` with value 1 if the goal is reached, and 0 otherwise.
+#     """
+#     return jnp.asarray( jnp.all(state.entities['player'].position == jnp.array(key_corridor_S4R3_coords, dtype=jnp.int32)), dtype=jnp.float32)
 
 def free(prev_state: State, action: Array, state: State) -> Array:
     """never terminate.
@@ -240,81 +330,147 @@ def symbolic(state: State) -> Array:
     
     return jnp.expand_dims(obs[:,:,0]*0.1 + obs[:,:,2]*0.01, axis=-1)
 
+# register_env(
+#     "Navix-KeyCorridorS3R1-v0",
+#     lambda *args, **kwargs: gcrl_KeyCorridor.create(
+#         height=3,
+#         width=7,
+#         observation_fn=kwargs.pop("observation_fn", symbolic),
+#         observation_space=kwargs.pop("observation_space", Discrete.create(
+#                 n_elements=9,
+#                 shape=(3, 7, 1),
+#                 dtype=jnp.float32,
+#             )),
+#         reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R1),
+#         termination_fn=kwargs.pop("termination_fn", free),
+#         action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+#         *args,
+#         **kwargs,
+#     ),
+# )
 register_env(
     "Navix-KeyCorridorS3R1-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(
         height=3,
         width=7,
         observation_fn=kwargs.pop("observation_fn", symbolic),
-        observation_space=kwargs.pop("observation_space", Discrete.create(
-                n_elements=9,
-                shape=(3, 7, 1),
-                dtype=jnp.float32,
-            )),
-        reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R1),
+        # Use partial to "bake in" the goal_coords into the reward function
+        reward_fn=partial(on_goal_reached, goal_coords=key_corridor_S3R1_coords),
         termination_fn=kwargs.pop("termination_fn", free),
-        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+        action_set=nx.actions.DEFAULT_ACTION_SET[:6],
+        # --- PASS THE GOAL COORDS TO THE ENVIRONMENT ITSELF ---
+        goal_coords=key_corridor_S3R1_coords,
+        # --------------------------------------------------------
         *args,
         **kwargs,
     ),
 )
+# register_env(
+#     "Navix-KeyCorridorS3R2-v0",
+#     lambda *args, **kwargs: gcrl_KeyCorridor.create(
+#         height=5,
+#         width=7,
+#         observation_fn=kwargs.pop("observation_fn", symbolic),
+#         observation_space=kwargs.pop("observation_space", Discrete.create(
+#                 n_elements=9,
+#                 shape=(5, 7, 1),
+#                 dtype=jnp.float32,
+#             )),
+#         reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R2),
+#         termination_fn=kwargs.pop("termination_fn", free),
+#         action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+#         *args,
+#         **kwargs,
+#     ),
+# )
 register_env(
     "Navix-KeyCorridorS3R2-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(
-        height=5,
+        height=3,
         width=7,
         observation_fn=kwargs.pop("observation_fn", symbolic),
-        observation_space=kwargs.pop("observation_space", Discrete.create(
-                n_elements=9,
-                shape=(5, 7, 1),
-                dtype=jnp.float32,
-            )),
-        reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R2),
+        # Use partial to "bake in" the goal_coords into the reward function
+        reward_fn=partial(on_goal_reached, goal_coords=key_corridor_S3R2_coords),
         termination_fn=kwargs.pop("termination_fn", free),
-        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+        action_set=nx.actions.DEFAULT_ACTION_SET[:6],
+        # --- PASS THE GOAL COORDS TO THE ENVIRONMENT ITSELF ---
+        goal_coords=key_corridor_S3R2_coords,
+        # --------------------------------------------------------
         *args,
         **kwargs,
     ),
 )
 
+# register_env(
+#     "Navix-KeyCorridorS3R3-v0",
+#     lambda *args, **kwargs: gcrl_KeyCorridor.create(
+#         height=7,
+#         width=7,
+#         observation_fn=kwargs.pop("observation_fn", symbolic),
+#         observation_space=kwargs.pop("observation_space", Discrete.create(
+#                 n_elements=9,
+#                 shape=(7, 7, 1),
+#                 dtype=jnp.float32,
+#             )),
+#         reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R3),
+#         termination_fn=kwargs.pop("termination_fn", free),
+#         action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+#         *args,
+#         **kwargs,
+#     ),
+# )
 register_env(
     "Navix-KeyCorridorS3R3-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(
-        height=7,
+        height=3,
         width=7,
         observation_fn=kwargs.pop("observation_fn", symbolic),
-        observation_space=kwargs.pop("observation_space", Discrete.create(
-                n_elements=9,
-                shape=(7, 7, 1),
-                dtype=jnp.float32,
-            )),
-        reward_fn=kwargs.pop("reward_fn", on_goal_reached_S3R3),
+        # Use partial to "bake in" the goal_coords into the reward function
+        reward_fn=partial(on_goal_reached, goal_coords=key_corridor_S3R3_coords),
         termination_fn=kwargs.pop("termination_fn", free),
-        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+        action_set=nx.actions.DEFAULT_ACTION_SET[:6],
+        # --- PASS THE GOAL COORDS TO THE ENVIRONMENT ITSELF ---
+        goal_coords=key_corridor_S3R3_coords,
+        # --------------------------------------------------------
         *args,
         **kwargs,
     ),
 )
-
+# register_env(
+#     "Navix-KeyCorridorS4R3-v0",
+#     lambda *args, **kwargs: gcrl_KeyCorridor.create(
+#         height=10,
+#         width=10,
+#         observation_fn=kwargs.pop("observation_fn", symbolic),
+#         observation_space=kwargs.pop("observation_space", Discrete.create(
+#                 n_elements=9,
+#                 shape=(10, 10, 1),
+#                 dtype=jnp.float32,
+#             )),
+#         reward_fn=kwargs.pop("reward_fn", on_goal_reached_S4R3),
+#         termination_fn=kwargs.pop("termination_fn", free),
+#         action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+#         *args,
+#         **kwargs,
+#     ),
+# )
 register_env(
     "Navix-KeyCorridorS4R3-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(
-        height=10,
-        width=10,
+        height=3,
+        width=7,
         observation_fn=kwargs.pop("observation_fn", symbolic),
-        observation_space=kwargs.pop("observation_space", Discrete.create(
-                n_elements=9,
-                shape=(10, 10, 1),
-                dtype=jnp.float32,
-            )),
-        reward_fn=kwargs.pop("reward_fn", on_goal_reached_S4R3),
+        # Use partial to "bake in" the goal_coords into the reward function
+        reward_fn=partial(on_goal_reached, goal_coords=key_corridor_S4R3_coords),
         termination_fn=kwargs.pop("termination_fn", free),
-        action_set = nx.actions.DEFAULT_ACTION_SET[:6],
+        action_set=nx.actions.DEFAULT_ACTION_SET[:6],
+        # --- PASS THE GOAL COORDS TO THE ENVIRONMENT ITSELF ---
+        goal_coords=key_corridor_S4R3_coords,
+        # --------------------------------------------------------
         *args,
         **kwargs,
     ),
 )
-
 register_env(
     "Navix-KeyCorridorS5R3-v0",
     lambda *args, **kwargs: gcrl_KeyCorridor.create(

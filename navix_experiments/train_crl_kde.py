@@ -47,6 +47,7 @@ class Args:
     exp_no: str = "test"
     # seed: int = 1
     n_seeds: int = 1
+    full_goal_space: bool = False
     torch_deterministic: bool = True
     cuda: bool = True
     track: bool = False
@@ -227,10 +228,14 @@ if __name__ == "__main__":
         # Critic
         from models import sa_ConvEncoder, small_G_encoder as G_Encoder
 
-        sa_encoder = sa_ConvEncoder(output_size=env.action_space.n * args.rep_size) # Why is it multiplied by the action size?
+        sa_encoder = sa_ConvEncoder(output_size=env.action_space.n * args.rep_size)
         sa_encoder_params = sa_encoder.init(sa_key, jnp.ones([1, *env.observation_space.shape])) # Why is there a 1 in the beginning?
         g_encoder = G_Encoder(rep_size=args.rep_size)
         g_encoder_params = g_encoder.init(g_key, jnp.ones(2))
+
+        # CHANGE
+        if args.full_goal_space:
+            g_encoder_params = g_encoder.init(g_key, jnp.ones([*env.observation_space.shape]))
 
         critic_state = TrainState.create(
             apply_fn=None,
@@ -253,6 +258,10 @@ if __name__ == "__main__":
         dummy_goal = jnp.zeros((2,), dtype=jnp.int32)
         dummy_obs = jnp.zeros((*env.observation_space.shape,), dtype=env.observation_space.dtype)
         dummy_action = jnp.zeros((1,), dtype=env.action_space.dtype)
+
+        # CHANGE
+        if args.full_goal_space:
+            dummy_goal = dummy_obs
 
         dummy_transition = Transition(
             observation=dummy_obs,

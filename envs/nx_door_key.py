@@ -1,3 +1,5 @@
+# research two things: what does happen to the key when it is picked up? What does happen to the door when it is opened?
+
 import jax
 import navix as nx
 import jax.numpy as jnp
@@ -10,7 +12,7 @@ from envs.nx_envs import Environment, Timestep
 
 from navix.states import State
 from navix import register_env
-from navix.components import EMPTY_POCKET_ID, Directional, HasColour, Openable
+from navix.components import EMPTY_POCKET_ID, Directional, HasColour, Openable, DISCARD_PILE_COORDS
 from navix.rendering.cache import RenderingCache
 from navix.rendering.registry import PALETTE
 from navix.entities import Player, Wall, EntityIds, Door, Key
@@ -114,6 +116,37 @@ class gcrl_DoorKey(Environment):
             cache=cache or RenderingCache.init(grid),
             entities=entities,
         )
+
+        # Creating a goal state
+        goal_doors = Door.create(
+            position=door_pos,
+            requires=jnp.asarray(3),
+            open=jnp.asarray(True),
+            colour=PALETTE.YELLOW,
+        )
+        goal_player = Player.create(
+            position=door_key_goal_coords, direction=player_dir, pocket=EMPTY_POCKET_ID
+        )
+        goal_keys = Key.create(position=DISCARD_PILE_COORDS, id=jnp.asarray(3), colour=PALETTE.YELLOW)
+
+        goal_entities = {
+            "player": goal_player[None],
+            "key": goal_keys[None],
+            "door": goal_doors[None],
+            "wall": walls,
+        }
+
+        goal_state = State(
+            key=key,
+            grid=grid,
+            cache=cache or RenderingCache.init(grid),
+            entities=entities,
+        )
+
+        goal_observation = self.observation_fn(goal_state)
+        info = {"goal_observation": goal_observation}
+
+
         return Timestep(
             t=jnp.asarray(0, dtype=jnp.int32),
             observation=self.observation_fn(state),
@@ -121,6 +154,7 @@ class gcrl_DoorKey(Environment):
             reward=jnp.asarray(0.0, dtype=jnp.float32),
             step_type=jnp.asarray(0, dtype=jnp.int32),
             state=state,
+            info=info,
         )
 
 def on_goal_reached_88(prev_state: State, action: Array, state: State) -> Array:

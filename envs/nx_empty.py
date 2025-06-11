@@ -63,6 +63,25 @@ class gcrl_empty(Environment):
             cache=cache or RenderingCache.init(grid),
             entities=entities,
         )
+
+        # Creating a goal state
+        goal_player = Player.create(
+            position=empty_goal_coords,
+            direction=direction,
+            pocket=EMPTY_POCKET_ID,
+        )
+        goal_entities = {
+            Entities.PLAYER: goal_player[None],
+        }
+        goal_state = State(
+            key=key,
+            grid=grid,
+            cache=cache or RenderingCache.init(grid),
+            entities=goal_entities,
+        )
+
+        goal_observation = self.observation_fn(goal_state)
+        info = {"goal_observation": goal_observation}
         
         
         return Timestep(
@@ -72,6 +91,7 @@ class gcrl_empty(Environment):
             reward=jnp.asarray(0.0, dtype=jnp.float32),
             step_type=jnp.asarray(0, dtype=jnp.int32),
             state=state,
+            info=info,
         )
 
 def on_goal_reached(prev_state: State, action: Array, state: State) -> Array:
