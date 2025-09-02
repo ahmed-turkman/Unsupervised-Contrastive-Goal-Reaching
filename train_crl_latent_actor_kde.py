@@ -111,6 +111,11 @@ class Transition(NamedTuple):
     extras: jnp.ndarray = () # A tuple or dictionary to hold any additional data (like RNG seeds used for HER).
 
 
+def save_params(path: str, params: Any):
+    """Saves parameters in pickle format to the specified path."""
+    """Saves parameters in flax format."""
+    with epath.Path(path).open('wb') as fout: # Use epath for robust path handling.
+        fout.write(pickle.dumps(params)) # Serialize the parameters using pickle and write to file.
 
 # === Main Execution Block ===
 if __name__ == "__main__":

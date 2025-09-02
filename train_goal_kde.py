@@ -100,10 +100,6 @@ class Transition(NamedTuple):
     action: jnp.ndarray
     extras: jnp.ndarray = ()  
 
-def load_params(path: str):
-    with epath.Path(path).open('rb') as fin:
-        buf = fin.read()
-    return pickle.loads(buf)
 
 def save_params(path: str, params: Any):
     """Saves parameters in flax format."""
