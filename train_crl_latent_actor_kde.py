@@ -41,7 +41,7 @@ class Args:
     # seed: int = 1 # Random seed for reproducibility
     n_seeds: int = 1 # Number of random seeds to use for the experiment.
     torch_deterministic: bool = True # Flag related to PyTorch determinism (might be legacy or unused in pure JAX).
-    cuda: bool = True # Flag indicating if CUDA (GPU) is intended to be used (JAX handles device placement). QUESTION: What will happen if there is no GPU available? What is the purpose of this variable?
+    cuda: bool = True # Flag indicating if CUDA (GPU) is intended to be used (JAX handles device placement).
     track: bool = False # Whether to enable experiment tracking with Weights & Biases.
     wandb_project_name: str = "sampling_goals" # Name of the WandB project.
     wandb_entity: str = 'ahmed-turkman-aims-south-africa' # WandB username or team name.
@@ -54,8 +54,8 @@ class Args:
     #environment specific arguments
     env_id: str = "ant u_maze" # Identifier for the environment to be used (e.g., "ant", "ant_maze u_maze").
     episode_length: int = 1000 # Maximum number of steps per episode.
-    # to be filled in runtime QUESTION: How?
-    obs_dim: int = 0 # Dimensionality of the core state observation (excluding goal). To be filled later. QUESTION: Why are we tracking this? Why is it an argument / hyperparameter?
+    # to be filled in runtime
+    obs_dim: int = 0 # Dimensionality of the core state observation (excluding goal). To be filled later.
     goal_start_idx: int = 0 # Start index of the goal portion within the full observation vector. To be filled later.
     goal_end_idx: int = 0 # End index (exclusive) of the goal portion within the full observation vector. To be filled later.
     full_goal_space: bool = False # Flag indicating whether to use the goal space as the full observation space.
@@ -110,19 +110,7 @@ class Transition(NamedTuple):
     action: jnp.ndarray # Action taken at time t.
     extras: jnp.ndarray = () # A tuple or dictionary to hold any additional data (like RNG seeds used for HER).
 
-# === Utility Functions ===
 
-def load_params(path: str):
-    """Loads parameters saved in pickle format from the specified path."""
-    with epath.Path(path).open('rb') as fin: # Use epath for robust path handling.
-        buf = fin.read() # Read the binary data.
-    return pickle.loads(buf) # Deserialize the data using pickle.
-
-def save_params(path: str, params: Any):
-    """Saves parameters in pickle format to the specified path."""
-    """Saves parameters in flax format."""
-    with epath.Path(path).open('wb') as fout: # Use epath for robust path handling.
-        fout.write(pickle.dumps(params)) # Serialize the parameters using pickle and write to file.
 
 # === Main Execution Block ===
 if __name__ == "__main__":
@@ -334,7 +322,7 @@ if __name__ == "__main__":
         # --- Environment Properties and JIT Compilation ---
         # Get the observation and action sizes from the (wrapped) environment.
         # These methods are likely provided by the VmapWrapper or one of the base env classes.
-        obs_size = env.observation_size # Total size of the observation vector (including state and goal). [ANSWERED: one of them is the full observation size] QUESTION: Why are we creating this varialbe if we already have args.obs_dim? or vice versa: Why did we create args.obs_dim?
+        obs_size = env.observation_size # Total size of the observation vector (including state and goal). [ANSWERED: one of them is the full observation size]
         action_size = env.action_size   # Dimensionality of the action space.
         # Create an array of JAX PRNG keys, one for each parallel environment instance.
         env_keys = jax.random.split(env_key, args.num_envs)
@@ -471,7 +459,7 @@ if __name__ == "__main__":
                     # sequence_length: This parameter in the buffer determines the shape for sampling,
                     # specifically for creating the indices matrix in `buffer.sample`.
                     # is designed, possibly to ensure enough indices are generated for vmapping purposes later.
-                    sequence_length=args.num_envs+1, #this is greater than the episode length, but that's fine. QUESTION: Why is it fine? refer to question in buffer.py
+                    sequence_length=args.num_envs+1, #this is greater than the episode length, but that's fine.
                 )
             )
 
@@ -483,7 +471,6 @@ if __name__ == "__main__":
 
         # === Actor Step Functions ===
 
-        # QUESTION: NOT IMPORTANT: Why is the env state not an attribute of the env class? I don't think this affects performance in any way. It would just be cleaner.
         def deterministic_actor_step(training_state, env, env_state, extra_fields):
             """
             Performs a single step using the deterministic actor policy.
@@ -500,7 +487,7 @@ if __name__ == "__main__":
                 A tuple containing the next environment state and the Transition data.
             """
             # Get the current batch of observations from the environment state.
-            obs = env_state.obs # [Understood] QUESTION: What is the difference between calling env_state.obs and calling env._get_obs()
+            obs = env_state.obs
 
             # Extract the non-goal state part and the goal part from the observation.
             # Assumes obs is structured as [state_part, goal_part].
@@ -540,8 +527,6 @@ if __name__ == "__main__":
                     'state_extras': state_extras
                 })
 
-        # [Kinda answered] QUESTION: Why does the previous funciton doesn't receive a specific goal despite that it is used for evaluation? while the one below doesn't use the goal injected in obs?
-        # Answer: During training, we sample goals using our sampling method from future states.
         def actor_step(training_state, env, env_state, explore_goal_rep, key, extra_fields):
             """
             Performs a single step using the stochastic actor policy with a specific exploration goal.
@@ -558,7 +543,7 @@ if __name__ == "__main__":
 
             Returns:
                 A tuple containing the (unmodified) training state, the next environment state,
-                and the Transition data. QUESTION: Why does this unmodified training state get returned here and not in the previous one?
+                and the Transition data.
             """
             # Extract the non-goal state part from the current observation.
             # state shape: (num_envs, obs_dim)
@@ -744,7 +729,7 @@ if __name__ == "__main__":
                 Performs a single environment step using the actor conditioned on the environment's
                 current intrinsic goal (from `env_state.obs`).
                 """
-                del unused # The second argument from `jax.lax.scan` (xs) is not used here. QUESTION: Still, do we need to delete it?
+                del unused # The second argument from `jax.lax.scan` (xs) is not used here.
                 # Unpack the carry state.
                 training_state, env_state, key = carry
                 key, current_key = jax.random.split(key)
@@ -934,7 +919,7 @@ if __name__ == "__main__":
             buffer_state, transitions = replay_buffer.sample(buffer_state)
 
             # process transitions for training
-            batch_keys = jax.random.split(sampling_key, transitions.observation.shape[0]) # QUESTION: I though transitions has shape (B, T, NamedTuple). So, you need ti index it first before calling .observation. How does it work here?
+            batch_keys = jax.random.split(sampling_key, transitions.observation.shape[0])
             transitions = jax.vmap(TrajectoryUniformSamplingQueue.flatten_crl_fn, in_axes=(None, 0, 0))(
                 (args.gamma, args.obs_dim, args.goal_start_idx, args.goal_end_idx), transitions, batch_keys
             )

@@ -31,11 +31,10 @@ class ReplayBufferState:
   """
   data: jnp.ndarray
   insert_position: jnp.ndarray
-  sample_position: jnp.ndarray # QUESTION: I can't see a scenario where this index gets bigger than zero. Isn't it always zero? What is the purpose of this variable?
+  sample_position: jnp.ndarray
   key: PRNGKey
 
 
-# QUESTION: The episode length is about 1000, and the buffer max size is about 10,000. During sampling, what would happen if the sample method sampled a sequence starting from some episode but ending at another episode?
 class TrajectoryUniformSamplingQueue():
     """A replay buffer that stores transitions and samples sequences uniformly.
 
@@ -78,7 +77,7 @@ class TrajectoryUniformSamplingQueue():
     
         # Similar to flattening, create a doubly-vmapped version of the unflatten function
         # to reconstruct the original data structure from batches of flattened arrays.
-        self._unflatten_fn = jax.vmap(jax.vmap(self._unflatten_fn)) # QUESTION: Why not just use 'in axis' argument of jax.vmap instead of double vmap?
+        self._unflatten_fn = jax.vmap(jax.vmap(self._unflatten_fn))
 
         # The size of the flattened representation of a single data sample.
         data_size = len(dummy_flatten)
@@ -95,7 +94,7 @@ class TrajectoryUniformSamplingQueue():
         self.sequence_length = sequence_length # Length of sequences returned by sample()
 
 
-    def init(self, key): # QUESTION: When this function is called in the main script, the ReplayBufferState class is not defined there. How does is it work?
+    def init(self, key):
         """Initializes the state of the replay buffer.
 
         Args:
@@ -203,7 +202,6 @@ class TrajectoryUniformSamplingQueue():
 
 
     def sample(self, buffer_state):
-        # QUESTION: What happens in the case of finished / terminated envs? Redundant question? (same as the question in the top?) 
         """Samples a batch of trajectory sequences from the buffer.
 
         Randomly selects starting points in time for each environment within the
@@ -216,7 +214,7 @@ class TrajectoryUniformSamplingQueue():
             A tuple containing:
                 - The new ReplayBufferState (with an updated random key).
                 - The sampled batch of transitions, unflattened to their original
-                  structure, typically with shape (num_envs, sequence_length) QUESTION: Why not (sequence_length, num_envs)?
+                  structure, typically with shape (num_envs, sequence_length)
                   where each element is a structured transition (e.g., NamedTuple).
         """
         # --- Input Validation ---
@@ -411,7 +409,7 @@ class TrajectoryUniformSamplingQueue():
         # Extract the actions taken *at* the sampled goal states/indices.
         # These might be used by some critic formulations, but not directly by the actor here.
         # Shape: (seq_len-1, action_dim)
-        goal_action = jnp.take(transition.action, goal_index[:-1], axis=0) # QUESTION: What is this used for?
+        goal_action = jnp.take(transition.action, goal_index[:-1], axis=0)
         # NOTE: When goal_obs is actually used to train the G-Encoder and subsequently the Actor and Critic, it gets sliced again inside the loss functions
         # Inside update_actor_and_alpha / update_critic
         # goal = transitions.extras['goal_obs'][:, args.goal_start_idx : args.goal_end_idx]
