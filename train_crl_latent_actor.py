@@ -125,7 +125,6 @@ if __name__ == "__main__":
 
         print('\n' + '-' * 80)
         print('starting a new run...')
-        print('seed =', seed)
         print('-' * 80, end='\n\n')
 
         run_name = f"{args.env_id}_{args.alg_name}_{args.exp_no}_{seed}_{int(time.time())}"

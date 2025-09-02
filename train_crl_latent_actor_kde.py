@@ -146,7 +146,6 @@ if __name__ == "__main__":
 
         print('\n' + '-' * 80)
         print('starting a new run...')
-        print('seed =', seed)
         print('-' * 80, end='\n\n')
 
         # --- Run Setup (Naming, Tracking, Checkpointing) ---
